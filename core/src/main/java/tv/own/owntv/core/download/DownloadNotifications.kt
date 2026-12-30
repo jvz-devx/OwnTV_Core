@@ -21,6 +21,10 @@ internal object DownloadNotifications {
     private var lastChannelLocaleKey: String? = null
     private val channelLock = Any()
 
+    /** How far the bar stands; null while the size is not known. */
+    fun percentOf(progress: DownloadProgress): Int? =
+        if (progress.totalBytes > 0) ((progress.downloadedBytes * 100) / progress.totalBytes).toInt().coerceIn(0, 100) else null
+
     /** [showTitle] false leaves the title out, for a download from a locked category. */
     fun foregroundInfo(
         context: Context,
@@ -39,12 +43,8 @@ internal object DownloadNotifications {
             .setOngoing(true)
             .setSilent(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
-        if (progress != null && progress.totalBytes > 0) {
-            val percent = ((progress.downloadedBytes * 100) / progress.totalBytes).toInt().coerceIn(0, 100)
-            builder.setProgress(100, percent, false)
-        } else {
-            builder.setProgress(0, 0, true)
-        }
+        val percent = progress?.let(::percentOf)
+        if (percent != null) builder.setProgress(100, percent, false) else builder.setProgress(0, 0, true)
         val notification = builder.build()
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             ForegroundInfo(notificationId, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)

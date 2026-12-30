@@ -4,6 +4,7 @@ import android.content.Context
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -39,6 +40,7 @@ import tv.own.owntv.core.settings.SourceOverrides
 import tv.own.owntv.core.stalker.StalkerClient
 import tv.own.owntv.core.stalker.StreamUrlResolver
 import tv.own.owntv.core.storage.MediaTarget
+import tv.own.owntv.core.util.Pace
 import java.io.IOException
 import java.io.InputStream
 import java.util.Collections
@@ -159,7 +161,13 @@ class DownloadEngine(
                 }
                 continue
             }
-            val job = launch { runDownload(next.id, report) }
+            val job = launch {
+                try {
+                    runDownload(next.id, report)
+                } finally {
+                    if (!isActive) withContext(NonCancellable) { noteStopped(next.id) }
+                }
+            }
             active[next.id] = job
             try {
                 job.join()
@@ -183,6 +191,13 @@ class DownloadEngine(
 
     fun release(id: Long) {
         suppressed -= id
+    }
+
+    /** Stopped by hand or by the system. The row is some seconds behind the file by then. */
+    private suspend fun noteStopped(id: Long) {
+        val row = downloadDao.getById(id)?.takeIf { it.status == DownloadStatus.RUNNING && !isServerDownload(it.filePath) } ?: return
+        val bytes = DownloadResume.bytesOnDisk(MediaTarget.of(context, row.filePath), row.downloadedBytes)
+        downloadDao.updateProgress(id, DownloadStatus.RUNNING, bytes, row.totalBytes, System.currentTimeMillis(), null, null)
     }
 
     /** The playlist [d] downloads from; null when its catalogue item was pruned by a re-sync. */
@@ -335,9 +350,13 @@ class DownloadEngine(
                 downloadDao.updateProgress(id, DownloadStatus.RUNNING, 0, total ?: d.totalBytes, System.currentTimeMillis(), null, null)
                 coroutineScope {
                     val ticker = launch {
+                        val saves = Pace(SAVE_INTERVAL_MS)
                         while (isActive) {
-                            delay(500)
-                            downloadDao.updateProgress(id, DownloadStatus.RUNNING, sent.get(), total ?: d.totalBytes, System.currentTimeMillis(), null, null)
+                            delay(TICK_MS)
+                            val now = System.currentTimeMillis()
+                            if (saves.due(now)) {
+                                downloadDao.updateProgress(id, DownloadStatus.RUNNING, sent.get(), total ?: d.totalBytes, now, null, null)
+                            }
                             onProgress(DownloadProgress(id, d.title, sent.get(), total ?: d.totalBytes))
                         }
                     }
@@ -419,7 +438,8 @@ class DownloadEngine(
         body.byteStream().use { input ->
             target.openOutput(append).use { out ->
                 val buf = ByteArray(BUFFER_BYTES)
-                var lastTick = 0L
+                val ticks = Pace(TICK_MS)
+                val saves = Pace(SAVE_INTERVAL_MS)
                 while (true) {
                     if (!currentCoroutineContext().isActive) return false
                     val n = input.read(buf)
@@ -427,10 +447,9 @@ class DownloadEngine(
                     out.write(buf, 0, n)
                     done += n
                     val t = System.currentTimeMillis()
-                    if (t - lastTick > 500) {
-                        downloadDao.updateProgress(id, DownloadStatus.RUNNING, done, total, t, null, null)
+                    if (ticks.due(t)) {
+                        if (saves.due(t)) downloadDao.updateProgress(id, DownloadStatus.RUNNING, done, total, t, null, null)
                         onProgress(DownloadProgress(id, d.title, done, total))
-                        lastTick = t
                     }
                 }
             }
@@ -505,7 +524,8 @@ class DownloadEngine(
 
         downloadDao.updateProgress(id, DownloadStatus.RUNNING, written, total, System.currentTimeMillis(), null, null)
         var lastRampAt = System.currentTimeMillis()
-        var lastTick = 0L
+        val ticks = Pace(TICK_MS)
+        val saves = Pace(SAVE_INTERVAL_MS)
         startWorker()
         try {
             target.openOutput(append = existing > 0).use { out ->
@@ -527,9 +547,8 @@ class DownloadEngine(
                         wanted = workers.size
                     }
                     val now = System.currentTimeMillis()
-                    if (now - lastTick < TICK_MS) continue
-                    lastTick = now
-                    downloadDao.updateProgress(id, DownloadStatus.RUNNING, written, total, now, null, null)
+                    if (!ticks.due(now)) continue
+                    if (saves.due(now)) downloadDao.updateProgress(id, DownloadStatus.RUNNING, written, total, now, null, null)
                     onProgress(DownloadProgress(id, d.title, written, total))
                     val speed = rate.sample(now, written)
 
@@ -659,8 +678,11 @@ class DownloadEngine(
 
         const val BUFFER_BYTES = 128 * 1024
 
-        /** How often the pieces' progress is written, and the connections looked at. */
+        /** How often the progress is reported, and the connections looked at. */
         const val TICK_MS = 500L
+
+        /** How often it is also written down. Every write makes each page that lists downloads read them all again. */
+        const val SAVE_INTERVAL_MS = 5_000L
 
         /** How often the writer looks for the next block when it is not there yet. */
         const val WRITE_POLL_MS = 10L

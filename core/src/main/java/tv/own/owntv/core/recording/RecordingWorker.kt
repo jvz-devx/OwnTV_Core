@@ -10,6 +10,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import kotlinx.coroutines.coroutineScope
 import tv.own.owntv.core.customize.LockedNotificationTitles
+import tv.own.owntv.core.customize.NotificationTitles
 import tv.own.owntv.core.i18n.LocaleStore
 import tv.own.owntv.core.util.LatestOnly
 
@@ -39,9 +40,10 @@ class RecordingWorker(
         setForeground(RecordingNotifications.foregroundInfo(applicationContext, null, localeStore))
         // One update at a time, only the newest waiting: the lock check can be slow, and an older one finishing
         // last would put a stale title or progress back in the shade.
+        val titles = NotificationTitles { lockedTitles.hidesRecording(it) }
         val notification = LatestOnly<RecordingProgress>(this) { progress ->
-            val showTitle = !lockedTitles.hidesRecording(progress.id)
-            runCatching {
+            val showTitle = titles.mayShow(progress.id)
+            titles.postIfNew(listOf(progress.title.takeIf { showTitle }, localeStore.currentTag.value)) {
                 setForegroundAsync(
                     RecordingNotifications.foregroundInfo(applicationContext, progress, localeStore, showTitle),
                 )

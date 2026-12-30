@@ -44,6 +44,7 @@ import tv.own.owntv.core.storage.MediaTarget
 import tv.own.owntv.core.stalker.StalkerClient
 import tv.own.owntv.core.stalker.StreamUrlResolver
 import tv.own.owntv.core.timeshift.HlsMaster
+import tv.own.owntv.core.util.Pace
 import java.io.File
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
@@ -614,7 +615,7 @@ class RecordingEngine(
                     }
                     empty = false
                     recorder.feed(buffer, read)
-                    report(row, output.totalBytes, pathOf(row, capture.output), onProgress)
+                    report(row, capture, onProgress)
                 }
             } finally {
                 output.close()
@@ -623,13 +624,18 @@ class RecordingEngine(
     }
 
     /** Null while the recording may go on, the reason it ends otherwise. */
-    private fun mayGoOn(row: RecordingEntity, capture: Capture, output: RecordingOutput): RecordingFailure? = when {
-        RecordingRules.shouldStop(clock(), capture.stopMs) -> RecordingFailure.NONE
-        !RecordingRules.hasSpace(minOf(output.usableSpace(), capture.pair?.usableSpace() ?: Long.MAX_VALUE)) -> {
-            android.util.Log.w(TAG, "recording stopped, disk reserve reached id=${row.id}")
-            RecordingFailure.NO_SPACE
+    private fun mayGoOn(row: RecordingEntity, capture: Capture, output: RecordingOutput): RecordingFailure? {
+        val now = clock()
+        return when {
+            RecordingRules.shouldStop(now, capture.stopMs) -> RecordingFailure.NONE
+            // Asked before every read, so some hundred times a second. The reserve is far more than a second of video.
+            capture.looksAtRoom(output, now) &&
+                !RecordingRules.hasSpace(minOf(output.usableSpace(), capture.pair?.usableSpace() ?: Long.MAX_VALUE)) -> {
+                android.util.Log.w(TAG, "recording stopped, disk reserve reached id=${row.id}")
+                RecordingFailure.NO_SPACE
+            }
+            else -> null
         }
-        else -> null
     }
 
     /**
@@ -692,7 +698,7 @@ class RecordingEngine(
 
         override suspend fun proceed(): Boolean {
             mayGoOn(row, capture, output)?.let { outcome = it; return false }
-            report(row, capture.pair?.bytes ?: output.totalBytes, pathOf(row, capture.output), onProgress)
+            report(row, capture, onProgress)
             return true
         }
 
@@ -829,12 +835,21 @@ class RecordingEngine(
         return builder.build()
     }
 
-    /** Write the byte count down and tell the pill, at most twice a second. */
-    private suspend fun report(row: RecordingEntity, bytes: Long, path: String, onProgress: (RecordingProgress) -> Unit) {
+    /**
+     * Tell the pill how far it is, at most twice a second, and write it down now and then: every write makes
+     * each page that lists recordings read them all again, for as long as the recording runs. The first bytes
+     * and a new file name are written down at once, because a run after a crash goes by them.
+     */
+    private suspend fun report(row: RecordingEntity, capture: Capture, onProgress: (RecordingProgress) -> Unit) {
         val now = clock()
-        if (now - lastReportAt < PROGRESS_INTERVAL_MS) return
-        lastReportAt = now
-        writeProgress(row, bytes, path)
+        if (!capture.tells.due(now)) return
+        val bytes = capture.bytes
+        val path = pathOf(row, capture.output)
+        if (capture.saves.due(now) || path != capture.savedPath || (capture.savedBytes == 0L && bytes > 0)) {
+            writeProgress(row, bytes, path)
+            capture.savedPath = path
+            capture.savedBytes = bytes
+        }
         onProgress(RecordingProgress(row.id, row.title, row.channelName, bytes, row.stopMs))
     }
 
@@ -852,9 +867,6 @@ class RecordingEngine(
     /** What the row points at: its place on the server, or the first file, whose name can change on the way. */
     private fun pathOf(row: RecordingEntity, output: RecordingOutput): String =
         row.filePath?.takeIf { server.target(it) != null } ?: output.first.stored
-
-    @Volatile
-    private var lastReportAt = 0L
 
     /**
      * Write down how it ended. Uses `updateProgress` and never `upsert`: the table's unique index on
@@ -1065,6 +1077,23 @@ class RecordingEngine(
 
         val bytes: Long get() = pair?.bytes ?: directOutput?.totalBytes ?: output.totalBytes
 
+        val tells = Pace(PROGRESS_INTERVAL_MS)
+        val saves = Pace(SAVE_INTERVAL_MS)
+        var savedPath: String? = null
+        var savedBytes = 0L
+
+        private var roomLooks = Pace(ROOM_INTERVAL_MS)
+        private var roomOf: RecordingOutput? = null
+
+        /** Whether the free space has to be asked again; always for another place to write than before. */
+        fun looksAtRoom(output: RecordingOutput, now: Long): Boolean {
+            if (output !== roomOf) {
+                roomOf = output
+                roomLooks = Pace(ROOM_INTERVAL_MS)
+            }
+            return roomLooks.due(now)
+        }
+
         /** A reconnect must never leave one half on the share and the other here. */
         fun writesDirectly(now: Boolean) {
             if (direct != null && direct != now) {
@@ -1095,6 +1124,8 @@ class RecordingEngine(
         const val TAG = "RecordingEngine"
         const val BUFFER_BYTES = 128 * 1024
         const val PROGRESS_INTERVAL_MS = 500L
+        const val SAVE_INTERVAL_MS = 5_000L
+        const val ROOM_INTERVAL_MS = 1_000L
 
         /** Enough of the body to see whether the first line is `#EXTM3U`. */
         const val PLAYLIST_PEEK_BYTES = 1024L

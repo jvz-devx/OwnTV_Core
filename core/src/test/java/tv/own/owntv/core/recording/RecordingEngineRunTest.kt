@@ -62,6 +62,11 @@ class RecordingEngineRunTest {
     @Volatile private var status = "200 OK"
     /** What the channel sends before it goes quiet. */
     @Volatile private var video = ByteArray(300_000)
+    /** Pieces of 10 kB that follow it, twenty a second. */
+    @Volatile private var drips = 0
+    /** The byte counts written down while it records. */
+    private val written = CopyOnWriteArrayList<Long>()
+    private val tracker = RecordingActivityTracker()
     /** Whole answers, given in this order before the channel itself is served. */
     private val answers = java.util.concurrent.ConcurrentLinkedQueue<ByteArray>()
 
@@ -98,6 +103,7 @@ class RecordingEngineRunTest {
                             write("HTTP/1.1 $status\r\nContent-Type: video/mp2t\r\n\r\n".toByteArray())
                             if (status.startsWith("200")) write(body)
                             flush()
+                            if (status.startsWith("200")) repeat(drips) { Thread.sleep(50); write(ByteArray(10_000)); flush() }
                         }
                         if (status.startsWith("200")) {
                             holding.countDown()
@@ -149,6 +155,7 @@ class RecordingEngineRunTest {
                 it.status in setOf(RecordingStatus.SCHEDULED, RecordingStatus.RECORDING) && it.stopMs > args[0] as Long
             }
             "updateProgress" -> {
+                if (args[1] == RecordingStatus.RECORDING) written += args[3] as Long
                 if (args[0] == row.id) row = row.copy(
                     status = args[1] as RecordingStatus, failure = args[2] as RecordingFailure, bytes = args[3] as Long,
                     filePath = args[4] as String?, startedAt = args[5] as Long?, endedAt = args[6] as Long?,
@@ -195,7 +202,7 @@ class RecordingEngineRunTest {
             streams = streams,
             settings = settings,
             connectivity = ConnectivityObserver(context),
-            activityTracker = RecordingActivityTracker(),
+            activityTracker = tracker,
             server = DownloadServer(client, DownloadServerProfileStore(context)),
         )
     }
@@ -346,6 +353,22 @@ class RecordingEngineRunTest {
         assertEquals(300_000L, row.bytes)
         assertEquals(300_000L, File(dir, "News.ts").length())
         work.cancelAndJoin()
+    }
+
+    @Test
+    fun `the pill hears of every half second, the table of the beginning and the end`() = runBlocking {
+        drips = 60
+        val told = CopyOnWriteArrayList<Long>()
+        val pill = scope.launch { tracker.active.collect { it[1]?.let { line -> told += line.bytes } } }
+        val work = scope.launch { engine.drainQueue {} }
+        waitForHold()
+        assertTrue("told ${told.size} times", told.size >= 5)
+        assertEquals("the start, and the first bytes", 2, written.size)
+        assertTrue(written.last() > 0)
+        engine.stop(1)
+        assertEquals("nothing is lost at the end", 900_000L, row.bytes)
+        work.cancelAndJoin()
+        pill.cancelAndJoin()
     }
 
     @Test

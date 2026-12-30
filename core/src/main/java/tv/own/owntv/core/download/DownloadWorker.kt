@@ -8,6 +8,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import kotlinx.coroutines.coroutineScope
 import tv.own.owntv.core.customize.LockedNotificationTitles
+import tv.own.owntv.core.customize.NotificationTitles
 import tv.own.owntv.core.i18n.LocaleStore
 import tv.own.owntv.core.network.ConnectivityObserver
 import tv.own.owntv.core.util.LatestOnly
@@ -31,9 +32,11 @@ class DownloadWorker(
         setForeground(DownloadNotifications.foregroundInfo(applicationContext, null, localeStore))
         // One update at a time, only the newest waiting: the lock check can be slow, and an older one finishing
         // last would put a stale title or progress back in the shade.
+        val titles = NotificationTitles { lockedTitles.hidesDownload(it) }
         val notification = LatestOnly<DownloadProgress>(this) { progress ->
-            val showTitle = !lockedTitles.hidesDownload(progress.id)
-            runCatching {
+            val showTitle = titles.mayShow(progress.id)
+            val says = listOf(progress.title.takeIf { showTitle }, DownloadNotifications.percentOf(progress), localeStore.currentTag.value)
+            titles.postIfNew(says) {
                 setForegroundAsync(
                     DownloadNotifications.foregroundInfo(applicationContext, progress, localeStore, showTitle),
                 )
