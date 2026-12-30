@@ -64,7 +64,15 @@ class LocalAutoSyncStarter(
             }
         })
         watchNetwork()
-        if (periodic) scheduler.schedulePeriodic() else scheduler.cancel()
+        if (periodic) {
+            scheduler.schedulePeriodic()
+        } else {
+            // Only undoes what an old version left behind, and asking for it opens WorkManager's database.
+            scope.launch {
+                delay(CANCEL_DELAY_MS)
+                scheduler.cancel()
+            }
+        }
     }
 
     private fun watchNetwork() {
@@ -109,5 +117,6 @@ class LocalAutoSyncStarter(
     private companion object {
         const val TAG = "LocalAutoSync"
         const val BACKGROUND_DELAY_MS = 3_000L
+        const val CANCEL_DELAY_MS = 10_000L
     }
 }

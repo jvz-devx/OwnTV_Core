@@ -71,6 +71,20 @@ class RecordingDetailsTest {
         assertEquals(row.copy(id = id), db.recordingDao().scheduled().single())
     }
 
+    @Test fun onlyAnOpenWindowOrACutOffRecordingStartsTheRecorderAtOnce() = runBlocking {
+        val dao = db.recordingDao()
+        db.profileDao().insert(ProfileEntity(id = 1, name = "Profile", avatarColor = 0))
+        suspend fun worksNow(status: RecordingStatus, now: Long): Boolean {
+            dao.upsert(row.copy(id = 7, status = status))
+            return RecordingManager.worksNow(dao, now)
+        }
+        assertEquals(false, RecordingManager.worksNow(dao, row.startMs))
+        assertEquals(false, worksNow(RecordingStatus.SCHEDULED, row.startMs - 1))
+        assertEquals(true, worksNow(RecordingStatus.SCHEDULED, row.startMs))
+        assertEquals(false, worksNow(RecordingStatus.COMPLETED, row.startMs))
+        assertEquals("its halves have to be joined", true, worksNow(RecordingStatus.RECORDING, row.stopMs + 1))
+    }
+
     @Test(expected = CancellationException::class)
     fun cancellationEscapesLookup() = runBlocking<Unit> {
         row.withProgrammeDetails(db.epgDao()) { throw CancellationException() }

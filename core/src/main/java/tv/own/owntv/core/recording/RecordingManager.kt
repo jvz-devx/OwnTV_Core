@@ -5,6 +5,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -69,6 +70,7 @@ class RecordingManager(
         engine.markQueued()
         scope.launch {
             scheduler.rearmAll()
+            if (!worksNow(recordingDao, System.currentTimeMillis())) delay(LEFTOVERS_AFTER_MS)
             RecordingWorker.kick(context)
         }
     }
@@ -612,6 +614,17 @@ class RecordingManager(
     private fun kick() {
         engine.markQueued()
         scope.launch { RecordingWorker.kick(context) }
+    }
+
+    internal companion object {
+        /**
+         * How long after the start the recorder looks for files nobody finished, when that is all there is to
+         * do. It is a foreground service with a notification: not something to start beside the first page.
+         */
+        private const val LEFTOVERS_AFTER_MS = 30_000L
+
+        /** Whether the recorder has to start at once: a window is open, or a recording was cut off by the end of the process. */
+        suspend fun worksNow(dao: RecordingDao, now: Long): Boolean = dao.dueAt(now).isNotEmpty() || dao.running().isNotEmpty()
     }
 }
 
