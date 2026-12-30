@@ -839,7 +839,7 @@ class OwnTVPlayer(
             pendingUrlField = value
             refreshActive()
         }
-    private var playerBudget: PlayerBudget? = null
+    internal var playerBudget: PlayerBudget? = null
 
     // Last successfully-decoded video height (persists across loads). Used to decide recovery when a load
     // fails before any frame: a stream we know is >1080p must NOT fall back to software decode (the guard
@@ -3205,8 +3205,7 @@ class OwnTVPlayer(
     /** [audioItem]: the item about to load is audio, which may start the core before any surface exists. */
     private fun ensureInit(audioItem: Boolean = currentMetaSnapshot().isAudioItem) {
         if (initialized) return
-        val budget = PlayerBudget.of(context)
-        playerBudget = budget
+        val budget = playerBudget ?: PlayerBudget.of(context).also { playerBudget = it }
         android.util.Log.i(TAG, "PlayerBudget: $budget")
         val subtitleFontsDir = prepareSubtitleFontsDir()
         mpv = mpvFactory(context)?.apply {
@@ -3273,6 +3272,7 @@ class OwnTVPlayer(
             setOptionString("demuxer-max-back-bytes", budget.demuxerBackBytes)
             setOptionString("demuxer-readahead-secs", budget.readaheadSecs)
             setOptionString("cache-secs", budget.cacheSecs)
+            if (!budget.donatesForwardCache) setOptionString("demuxer-donate-buffer", "no")
             if (budget.lowSpec) {
                 // GL diet for TV-class GPUs (e.g. PowerVR BXE on budget 4K panels): mpv's default
                 // render path tone-maps 4K HDR in rgba16f with quality scalers — that alone drops
@@ -5251,10 +5251,11 @@ class OwnTVPlayer(
      */
     fun onTrimMemory() {
         if (!initialized) return
+        val budget = playerBudget ?: return
         cacheTrimmed = true
         mpvAsync {
-            setPropertyString("demuxer-max-bytes", PlayerBudget.TRIM_DEMUXER_BYTES)
-            setPropertyString("demuxer-max-back-bytes", "8MiB")
+            setPropertyString("demuxer-max-bytes", budget.trimDemuxerBytes)
+            setPropertyString("demuxer-max-back-bytes", budget.trimBackBytes)
         }
     }
 

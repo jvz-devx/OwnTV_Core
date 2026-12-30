@@ -29,18 +29,47 @@ data class PlayerBudget(
      * for any caller that doesn't set it. See `SmartBuffer` in player-core.
      */
     val filmCeilingBytes: Long = 0L,
+    /** What the box has. Only [BoxMemory.isWeak] boxes get smaller buffers than a 2 GB television. */
+    val box: BoxMemory = if (lowSpec) BoxMemory.TV else BoxMemory.ROOMY,
+    /** mpv's two caches while the OS is short of memory, until the next load. */
+    val trimDemuxerBytes: String = TRIM_DEMUXER_BYTES,
+    val trimBackBytes: String = TRIM_BACK_BYTES,
+    /** ExoPlayer's live buffer on the Java heap at the Balanced latency, and what it becomes after critical memory pressure. */
+    val liveBytes: Int = if (lowSpec) 16 * MIB_INT else 24 * MIB_INT,
+    val livePressedBytes: Int = 16 * MIB_INT,
+    /** The same two for one tile of Multiview, of which there can be four. */
+    val tileBytes: Int = liveBytes,
+    val tilePressedBytes: Int = livePressedBytes,
+    /** The silent preview on Home. */
+    val previewBytes: Int = liveBytes,
 ) {
+    /**
+     * mpv lets its back cache use whatever the forward cache leaves free. A live channel is only seconds
+     * ahead, so there the past fills nearly both caches; a weak box keeps the back cache to its own size.
+     */
+    val donatesForwardCache: Boolean get() = !box.isWeak
+
+    /** The live buffer of an engine, before a chosen latency makes it deeper. */
+    fun liveBytes(isTile: Boolean, isPressed: Boolean): Int = when {
+        isTile -> if (isPressed) tilePressedBytes else tileBytes
+        else -> if (isPressed) livePressedBytes else liveBytes
+    }
+
     companion object {
         /** Aggressive shrink target applied live when the OS signals critical memory pressure. */
         const val TRIM_DEMUXER_BYTES = "24MiB"
+        const val TRIM_BACK_BYTES = "8MiB"
 
         private const val MIB = 1024L * 1024L
+        private const val MIB_INT = 1024 * 1024
 
         /**
          * Film ceilings are twice each tier's mpv cache, the same 2x headroom the live buffer allows a
          * TV-class device (LiveBuffer.targetBufferBytes). On a 2 GB TV that keeps a film under ~100 MB of
          * buffer, still well inside the ~180 MB player budget described above.
          */
+        const val TINY_FILM_CEILING_BYTES = 32 * MIB
+        const val SMALL_FILM_CEILING_BYTES = 48 * MIB
         const val LOW_FILM_CEILING_BYTES = 96 * MIB
         const val MID_FILM_CEILING_BYTES = 256 * MIB
         const val HIGH_FILM_CEILING_BYTES = 512 * MIB
@@ -54,26 +83,50 @@ data class PlayerBudget(
         private fun compute(context: Context): PlayerBudget {
             val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
             val info = ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
-            val totalGb = info.totalMem / (1024.0 * 1024.0 * 1024.0)
-            return when {
-                am.isLowRamDevice || totalGb < 3.0 -> PlayerBudget(
-                    // TV-class (1.5–2.5 GB total): keep the whole player well under ~180 MB PSS.
-                    demuxerMaxBytes = "48MiB", demuxerBackBytes = "16MiB",
-                    readaheadSecs = "10", cacheSecs = "30", lowSpec = true,
-                    filmCeilingBytes = LOW_FILM_CEILING_BYTES,
-                )
-                totalGb < 6.0 -> PlayerBudget(
-                    demuxerMaxBytes = "128MiB", demuxerBackBytes = "32MiB",
-                    readaheadSecs = "30", cacheSecs = "60", lowSpec = false,
-                    filmCeilingBytes = MID_FILM_CEILING_BYTES,
-                )
-                else -> PlayerBudget(
-                    // RAM-rich devices (emulators, high-end boxes) keep the deep 4K/8K read-ahead.
-                    demuxerMaxBytes = "256MiB", demuxerBackBytes = "64MiB",
-                    readaheadSecs = "60", cacheSecs = "120", lowSpec = false,
-                    filmCeilingBytes = HIGH_FILM_CEILING_BYTES,
-                )
-            }
+            return of(BoxMemory.of(context), info.totalMem)
+        }
+
+        /**
+         * The seconds are the same on every box below 3 GB: a channel of few bits costs few bytes, so only
+         * the byte limits decide what a weak box holds, and only a high bitrate notices them.
+         */
+        fun of(box: BoxMemory, totalBytes: Long): PlayerBudget = when (box) {
+            BoxMemory.TINY -> PlayerBudget(
+                demuxerMaxBytes = "16MiB", demuxerBackBytes = "8MiB",
+                readaheadSecs = "10", cacheSecs = "30", lowSpec = true,
+                filmCeilingBytes = TINY_FILM_CEILING_BYTES,
+                box = box,
+                trimDemuxerBytes = "10MiB", trimBackBytes = "2MiB",
+                liveBytes = 10 * MIB_INT, livePressedBytes = 6 * MIB_INT,
+                tileBytes = 6 * MIB_INT, tilePressedBytes = 4 * MIB_INT,
+                previewBytes = 6 * MIB_INT,
+            )
+            BoxMemory.SMALL -> PlayerBudget(
+                demuxerMaxBytes = "24MiB", demuxerBackBytes = "12MiB",
+                readaheadSecs = "10", cacheSecs = "30", lowSpec = true,
+                filmCeilingBytes = SMALL_FILM_CEILING_BYTES,
+                box = box,
+                trimDemuxerBytes = "16MiB", trimBackBytes = "4MiB",
+                liveBytes = 12 * MIB_INT, livePressedBytes = 8 * MIB_INT,
+                tileBytes = 8 * MIB_INT, tilePressedBytes = 6 * MIB_INT,
+                previewBytes = 8 * MIB_INT,
+            )
+            BoxMemory.TV -> PlayerBudget(
+                // TV-class (2–2.5 GB total): keep the whole player well under ~180 MB PSS.
+                demuxerMaxBytes = "48MiB", demuxerBackBytes = "16MiB",
+                readaheadSecs = "10", cacheSecs = "30", lowSpec = true,
+                filmCeilingBytes = LOW_FILM_CEILING_BYTES,
+            )
+            BoxMemory.ROOMY -> if (totalBytes < 6L * 1024 * MIB) PlayerBudget(
+                demuxerMaxBytes = "128MiB", demuxerBackBytes = "32MiB",
+                readaheadSecs = "30", cacheSecs = "60", lowSpec = false,
+                filmCeilingBytes = MID_FILM_CEILING_BYTES,
+            ) else PlayerBudget(
+                // RAM-rich devices (emulators, high-end boxes) keep the deep 4K/8K read-ahead.
+                demuxerMaxBytes = "256MiB", demuxerBackBytes = "64MiB",
+                readaheadSecs = "60", cacheSecs = "120", lowSpec = false,
+                filmCeilingBytes = HIGH_FILM_CEILING_BYTES,
+            )
         }
     }
 }

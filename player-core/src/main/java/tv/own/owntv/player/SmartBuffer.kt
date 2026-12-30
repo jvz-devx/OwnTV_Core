@@ -91,7 +91,7 @@ internal object SmartBuffer {
         bitrateBps: Long?,
         trimmed: Boolean,
     ): String {
-        if (trimmed) return PlayerBudget.TRIM_DEMUXER_BYTES
+        if (trimmed) return budget.trimDemuxerBytes
         if (isLive || userSecs <= 0) return budget.demuxerMaxBytes
         val tierBytes = parseMpvBytes(budget.demuxerMaxBytes) ?: return budget.demuxerMaxBytes
         val tierSecs = budget.cacheSecs.toIntOrNull() ?: DEFAULT_TIER_SECS
