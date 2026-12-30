@@ -705,6 +705,9 @@
 1	room-schema	core/src/main/java/tv/own/owntv/core/database/BulkInsertHelper.kt	movies_fts
 1	room-schema	core/src/main/java/tv/own/owntv/core/database/BulkInsertHelper.kt	room_fts_content_sync_${it}_AFTER_INSERT
 1	room-schema	core/src/main/java/tv/own/owntv/core/database/BulkInsertHelper.kt	series_fts
+1	sql	core/src/main/java/tv/own/owntv/core/database/DatabaseMemory.kt	PRAGMA cache_size=-$it
+1	sql	core/src/main/java/tv/own/owntv/core/database/DatabaseMemory.kt	PRAGMA journal_size_limit=$WAL_KEPT_BYTES
+2	sql	core/src/main/java/tv/own/owntv/core/database/DatabaseMemory.kt	PRAGMA shrink_memory
 1	sql	core/src/main/java/tv/own/owntv/core/database/Migration50To51.kt	ALTER TABLE `channels` ADD COLUMN `providerName` TEXT
 1	sql	core/src/main/java/tv/own/owntv/core/database/Migration50To51.kt	ALTER TABLE `sources` ADD COLUMN `channelNameStrip` TEXT
 1	sql	core/src/main/java/tv/own/owntv/core/database/Migration50To51.kt	ALTER TABLE `sources` ADD COLUMN `cleanChannelNames` INTEGER NOT NULL DEFAULT 0
@@ -2146,7 +2149,7 @@
 1	log	core/src/main/java/tv/own/owntv/core/di/DatabaseModule.kt	, heal=
 1	log	core/src/main/java/tv/own/owntv/core/di/DatabaseModule.kt	, journal=
 2	technical	core/src/main/java/tv/own/owntv/core/di/DatabaseModule.kt	?
-1	sql	core/src/main/java/tv/own/owntv/core/di/DatabaseModule.kt	PRAGMA cache_size=-8000
+1	sql	core/src/main/java/tv/own/owntv/core/di/DatabaseModule.kt	PRAGMA cache_size=-$ROOMY_CACHE_KIB
 1	sql	core/src/main/java/tv/own/owntv/core/di/DatabaseModule.kt	PRAGMA journal_mode
 1	sql	core/src/main/java/tv/own/owntv/core/di/DatabaseModule.kt	PRAGMA journal_mode=WAL
 1	sql	core/src/main/java/tv/own/owntv/core/di/DatabaseModule.kt	PRAGMA synchronous=NORMAL
