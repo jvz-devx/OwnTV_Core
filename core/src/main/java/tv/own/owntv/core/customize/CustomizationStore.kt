@@ -6,11 +6,15 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import tv.own.owntv.core.database.entity.CategoryEntity
 import tv.own.owntv.core.epg.EpgMatcher
 import tv.own.owntv.core.database.entity.ChannelEntity
@@ -67,25 +71,50 @@ object CustomizeKeys {
  */
 class EpgMatchResolver(private val matches: Map<String, String>) {
 
-    /** Provider id → guide id, for ids that are unambiguous across every source. */
-    private val byTail: Map<String, String> by lazy { unambiguous { CustomizeKeys.tailOf(it) } }
+    /** Provider id → guide id; null for an id whose matches disagree between sources. */
+    private val byTail: Map<String, String?> by lazy { grouped { CustomizeKeys.tailOf(it) } }
 
     /** Normalised tail → guide id. Answers for channels keyed by name because they have no id. */
-    private val byName: Map<String, String> by lazy {
-        unambiguous { EpgMatcher.normalizeForEpg(CustomizeKeys.tailOf(it)) }
+    private val byName: Map<String, String?> by lazy {
+        grouped { EpgMatcher.normalizeForEpg(CustomizeKeys.tailOf(it)) }
     }
+
+    /** Whether every match was stored under a plain number, as Xtream and Stalker channels are. */
+    private val numbersOnly: Boolean by lazy { byTail.keys.all { tail -> tail.all { it in '0'..'9' } } }
+
+    /** What [byName] said per channel name ([NONE] for nothing): the guide asks for every channel on each
+     *  load, and a list is longer than what [EpgMatcher] remembers. */
+    private val nameAnswers = ConcurrentHashMap<String, String>()
 
     /** The guide id this channel's stored match points at, or null if it has none. */
     fun epgIdFor(channel: ChannelEntity): String? {
         if (matches.isEmpty()) return null
-        val key = CustomizeKeys.channel(channel)
-        matches[key]?.let { return it }
-        byTail[CustomizeKeys.tailOf(key)]?.let { return it }
-        return byName[EpgMatcher.normalizeForEpg(channel.matchName)]
+        // The part of the channel's key after the source. When no match ends in it, none has the whole key
+        // either, so most channels are done without building a string.
+        val tail = channel.remoteId ?: channel.name
+        if (tail.isEmpty() || tail in byTail) {
+            matches[CustomizeKeys.channel(channel)]?.let { return it }
+            byTail[tail]?.let { return it }
+        }
+        return epgIdForName(channel.matchName)
     }
 
-    /** Groups the stored matches by [keyOf], keeping only groups that agree on one guide id. */
-    private inline fun unambiguous(keyOf: (String) -> String): Map<String, String> {
+    private fun epgIdForName(name: String): String? {
+        // Every name in byName is a number then, and this one cannot become one.
+        if (numbersOnly && !canNormaliseToNumber(name)) return null
+        nameAnswers[name]?.let { return if (it === NONE) null else it }
+        val answer = byName[EpgMatcher.normalizeForEpg(name)]
+        if (nameAnswers.size < MAX_NAME_ANSWERS) nameAnswers[name] = answer ?: NONE
+        return answer
+    }
+
+    /** Builds the lookup maps now, off the main thread, instead of on the thread that asks first. */
+    fun prepare() {
+        if (matches.isNotEmpty() && (numbersOnly || byTail.isNotEmpty())) byName.size
+    }
+
+    /** Groups the stored matches by [keyOf]; a group that does not agree on one guide id holds null. */
+    private inline fun grouped(keyOf: (String) -> String): Map<String, String?> {
         val grouped = HashMap<String, String?>(matches.size)
         for ((key, epgId) in matches) {
             val group = keyOf(key)
@@ -97,9 +126,48 @@ class EpgMatchResolver(private val matches: Map<String, String>) {
                 grouped[group] = epgId
             }
         }
-        val result = HashMap<String, String>(grouped.size)
-        for ((group, epgId) in grouped) if (epgId != null) result[group] = epgId
-        return result
+        return grouped
+    }
+
+    companion object {
+        /** As many names as the guide lists channels. */
+        private const val MAX_NAME_ANSWERS = 20_000
+
+        /** Compared by identity, so no stored guide id can be taken for it. */
+        private val NONE = String(CharArray(0))
+
+        @Volatile
+        private var last: EpgMatchResolver? = null
+
+        /**
+         * The resolver of this very map. A section that is copied to add its open locks keeps the same map
+         * of matches, so the pages share one resolver and what it remembers.
+         */
+        internal fun of(matches: Map<String, String>): EpgMatchResolver =
+            last?.takeIf { it.matches === matches } ?: EpgMatchResolver(matches).also { last = it }
+
+        private val NUMBER_WORDS = arrayOf("one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten")
+
+        /**
+         * Whether [EpgMatcher.normalizeForEpg] could make a bare number of [name]: it has a digit or a
+         * number word ("BBC One" becomes "bbc 1"), or a letter outside ASCII, which is not worked out here.
+         */
+        internal fun canNormaliseToNumber(name: String): Boolean {
+            var word = -1
+            for (i in 0..name.length) {
+                val c = if (i < name.length) name[i] else ' '
+                if (c.code >= 128 || c in '0'..'9') return true
+                if (c in 'a'..'z' || c in 'A'..'Z') {
+                    if (word < 0) word = i
+                } else if (word >= 0) {
+                    for (number in NUMBER_WORDS) {
+                        if (number.length == i - word && name.regionMatches(word, number, 0, number.length, ignoreCase = true)) return true
+                    }
+                    word = -1
+                }
+            }
+            return false
+        }
     }
 }
 
@@ -177,7 +245,7 @@ data class SectionCustomizations(
      * `hashCode` and `copy`, and the guide's per-channel reads must not each rebuild it — a lineup of
      * five thousand channels asks this question five thousand times per load.
      */
-    val epgMatchResolver: EpgMatchResolver by lazy { EpgMatchResolver(epgMatches) }
+    val epgMatchResolver: EpgMatchResolver by lazy { EpgMatchResolver.of(epgMatches) }
 
     /** The name the user gave this item in Customize, else the provider's. */
     fun displayName(ch: ChannelEntity): String = itemNames[CustomizeKeys.channel(ch)] ?: ch.name
@@ -192,19 +260,65 @@ data class SectionCustomizations(
 }
 
 /**
+ * The last parsed form of each stored section, with the text it came from. Thousands of guide matches make
+ * that text hundreds of kilobytes, and every page and every tune asks for it: they share one object, which
+ * nobody may change. Another text under the same key is parsed again.
+ */
+internal class ParsedSections(private val parse: (String) -> SectionCustomizations = CustomizationJson::parse) {
+    private class Entry(val raw: String, val section: SectionCustomizations)
+
+    private val entries = ConcurrentHashMap<String, Entry>()
+
+    /** The section [raw] stands for when it needs no parsing, else null. */
+    fun known(key: String, raw: String?): SectionCustomizations? =
+        if (raw.isNullOrBlank()) NOTHING else entries[key]?.takeIf { it.raw == raw }?.section
+
+    fun of(key: String, raw: String?): SectionCustomizations {
+        known(key, raw)?.let { return it }
+        val text = raw.orEmpty()
+        // A few sections of one profile are in use at a time; those of the profiles before it can go.
+        if (entries.size >= MAX_SECTIONS && !entries.containsKey(key)) {
+            val profile = key.substringBeforeLast('_')
+            entries.keys.removeAll { it.substringBeforeLast('_') != profile }
+        }
+        // compute() lets the pages that wake up after one edit wait for a single parse.
+        return entries.compute(key) { _, held -> if (held?.raw == text) held else Entry(text, parse(text)) }!!.section
+    }
+
+    private companion object {
+        const val MAX_SECTIONS = 6
+        val NOTHING = SectionCustomizations()
+    }
+}
+
+/**
  * Per-profile content customizations (TiviMate-style hide / rename / reorder), stored as JSON in
  * DataStore — deliberately NOT a Room table, so no schema change (the DB uses destructive
  * migrations) and edits survive every re-sync via [CustomizeKeys].
  */
 class CustomizationStore(private val context: Context, private val locks: CategoryLockView) {
 
+    private val sections = ParsedSections()
+
     private fun key(profileId: Long, type: MediaType) =
         stringPreferencesKey("cust_${profileId}_${type.name}")
 
-    fun observe(profileId: Long, type: MediaType): Flow<SectionCustomizations> =
-        context.customizeStore.data
-            .map { prefs -> CustomizationJson.parse(prefs[key(profileId, type)]) }
+    fun observe(profileId: Long, type: MediaType): Flow<SectionCustomizations> {
+        val key = key(profileId, type)
+        return context.customizeStore.data
+            .map { prefs -> prefs[key] }
             .distinctUntilChanged()
+            .map { raw -> sections.of(key.name, raw) }
+            .distinctUntilChanged()
+            .flowOn(Dispatchers.Default)
+    }
+
+    /** [observe] for one answer now. A tune asks this on the main thread, which never parses. */
+    private suspend fun current(profileId: Long, type: MediaType): SectionCustomizations {
+        val key = key(profileId, type)
+        val raw = context.customizeStore.data.first()[key]
+        return sections.known(key.name, raw) ?: withContext(Dispatchers.Default) { sections.of(key.name, raw) }
+    }
 
     /** What browsing shows: [observe] with the locked categories the PIN has not opened this session
      *  counted as hidden. Customize and the store's own edits keep using [observe]. */
@@ -220,12 +334,12 @@ class CustomizationStore(private val context: Context, private val locks: Catego
 
     /** [sealsCategory] for a row that names its item by local id, which a re-sync can leave unresolved. */
     suspend fun sealsItem(profileId: Long, item: ItemCategory, anySession: Boolean = false): Boolean =
-        locks.seals(profileId, item, anySession) { type -> observe(profileId, type).first() }
+        locks.seals(profileId, item, anySession) { type -> current(profileId, type) }
 
     suspend fun update(profileId: Long, type: MediaType, transform: (SectionCustomizations) -> SectionCustomizations) {
         context.customizeStore.edit { prefs ->
             val k = key(profileId, type)
-            val next = transform(CustomizationJson.parse(prefs[k]))
+            val next = transform(sections.of(k.name, prefs[k]))
             if (next.isEmpty) prefs.remove(k) else prefs[k] = CustomizationJson.serialize(next)
         }
     }

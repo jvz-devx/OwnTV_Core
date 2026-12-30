@@ -674,7 +674,17 @@
 2	technical	core/src/main/java/tv/own/owntv/core/customize/CustomizationStore.kt	cust_
 1	preference-key	core/src/main/java/tv/own/owntv/core/customize/CustomizationStore.kt	cust_${profileId}_
 1	preference-key	core/src/main/java/tv/own/owntv/core/customize/CustomizationStore.kt	cust_${profileId}_${type.name}
+1	technical	core/src/main/java/tv/own/owntv/core/customize/CustomizationStore.kt	eight
+1	technical	core/src/main/java/tv/own/owntv/core/customize/CustomizationStore.kt	five
+1	technical	core/src/main/java/tv/own/owntv/core/customize/CustomizationStore.kt	four
+1	technical	core/src/main/java/tv/own/owntv/core/customize/CustomizationStore.kt	nine
+1	technical	core/src/main/java/tv/own/owntv/core/customize/CustomizationStore.kt	one
 1	technical	core/src/main/java/tv/own/owntv/core/customize/CustomizationStore.kt	owntv_customizations
+1	technical	core/src/main/java/tv/own/owntv/core/customize/CustomizationStore.kt	seven
+1	technical	core/src/main/java/tv/own/owntv/core/customize/CustomizationStore.kt	six
+1	technical	core/src/main/java/tv/own/owntv/core/customize/CustomizationStore.kt	ten
+1	technical	core/src/main/java/tv/own/owntv/core/customize/CustomizationStore.kt	three
+1	technical	core/src/main/java/tv/own/owntv/core/customize/CustomizationStore.kt	two
 1	log	core/src/main/java/tv/own/owntv/core/customize/LockedNotificationTitles.kt	$what: unable to check its category lock, so its title stays hidden
 1	log	core/src/main/java/tv/own/owntv/core/customize/LockedNotificationTitles.kt	LockedNotificationTitles
 1	log	core/src/main/java/tv/own/owntv/core/customize/LockedNotificationTitles.kt	download $id
