@@ -220,6 +220,12 @@ class SportsRepository(
     private var rebuildTriedAt: Long? = null
     private var rebuiltThisRun = false
 
+    /** The board as it was last stored, and when; [saving] is the save that waits for its minute to be over. */
+    private var saved: SportsBoard? = null
+    private var savedAt = 0L
+    private var unsaved = false
+    private var saving: Job? = null
+
     private val _rebuild get() = activity.rebuild
     val rebuild: StateFlow<RebuildState> = activity.rebuild.asStateFlow()
 
@@ -375,6 +381,7 @@ class SportsRepository(
     private suspend fun run() {
         demands.map { it.toSet() }.distinctUntilChanged().collectLatest { asked ->
             if (asked.isEmpty()) {
+                if (unsaved) saveCache()
                 delay(DROP_AFTER_MS)
                 drop()
                 return@collectLatest
@@ -440,7 +447,7 @@ class SportsRepository(
                 }
             }
             states[feed] = FeedState(fetchedAt = tried, attemptedAt = tried, matches = matches)
-            if (feed is Feed.Scoreboard) saveCache()
+            if (feed is Feed.Scoreboard) saveSoon()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -522,8 +529,40 @@ class SportsRepository(
         board.rankings.keys.forEach { put(Feed.Rankings(it), FeedState(at, at)) }
     }
 
+    /**
+     * A fresh scoreboard is stored at most once a minute: with several leagues live one comes in every few
+     * seconds, for hours, and the file always holds the whole board. When nothing changed it is stored again
+     * only after [SAVE_AGAIN_MS], so that a restart still knows its live matches are recent ([LIVE_CACHE_MS]).
+     */
+    private fun saveSoon() {
+        if (saving != null) return
+        val age = clock() - savedAt
+        when {
+            saved == null || age !in 0 until SAVE_AGAIN_MS -> saveCache()
+            _board.value.storesAs(saved) -> Unit
+            age >= SAVE_EVERY_MS -> saveCache()
+            else -> {
+                unsaved = true
+                saving = scope.launch(serial) {
+                    delay(SAVE_EVERY_MS - age)
+                    saving = null
+                    saveCache()
+                }
+            }
+        }
+    }
+
+    /** Whether the file would say the same: what [SportsCacheJson] leaves out does not count. */
+    private fun SportsBoard.storesAs(other: SportsBoard?): Boolean =
+        other != null && copy(failing = other.failing, paused = other.paused) == other
+
     private fun saveCache() {
+        saving?.cancel()
+        saving = null
+        unsaved = false
         val b = _board.value
+        saved = b
+        savedAt = clock()
         runCatching {
             cacheFile.parentFile?.mkdirs()
             val tmp = File(cacheFile.parentFile, "$CACHE_FILE.tmp")
@@ -537,6 +576,8 @@ class SportsRepository(
 
     /** No screen for [DROP_AFTER_MS]: forget the board (the stored file stays for the next screen). */
     private fun drop() {
+        if (unsaved) saveCache() // from a fetch that was still under way when the last screen went
+        saved = null
         states.clear()
         cacheLoaded = false
         _board.value = SportsBoard()
@@ -546,6 +587,8 @@ class SportsRepository(
         const val TAG = "OwnTV-Sports"
         const val MIN_WAIT_MS = 1_000L
         const val DROP_AFTER_MS = 5 * 60_000L
+        const val SAVE_EVERY_MS = 60_000L
+        const val SAVE_AGAIN_MS = 5 * 60_000L
         const val CACHE_DIR = "sports"
         const val CACHE_FILE = "board.json"
     }

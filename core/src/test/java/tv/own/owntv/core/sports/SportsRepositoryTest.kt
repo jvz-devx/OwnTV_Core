@@ -248,6 +248,65 @@ class SportsRepositoryTest {
         assertFalse(Feed.Scoreboard(bl) in repo.board.value.failing)
     }
 
+    // --- the stored file ---
+
+    private fun boardFile(dir: File) = File(dir, "sports/board.json")
+
+    /** Two live leagues whose matches read differently every time, as a running clock does. */
+    private fun TestScope.liveEvening(dir: File): SportsRepository {
+        val source = FakeSource().apply {
+            boards = { l, next -> if (next) emptyList() else listOf(match("1", feed = l.key).copy(statusText = "${testScheduler.currentTime}")) }
+        }
+        return repo(source, MutableStateFlow(setOf(bl, pl)), dir)
+    }
+
+    @Test
+    fun `live scores are stored once a minute, not with every fetch`() = runTest {
+        advanceTimeBy(hour) // the stored board is an hour old
+        val dir = stored(mapOf(bl to listOf(match("1")), pl to listOf(match("1", feed = pl))), followed = setOf(bl, pl))
+        val repo = liveEvening(dir)
+        open(repo)
+        var text = boardFile(dir).readText()
+        var writes = 0
+        repeat(10 * 60) {
+            advanceTimeBy(1_000)
+            runCurrent()
+            boardFile(dir).readText().let { now -> if (now != text) { writes++; text = now } }
+        }
+        assertTrue("$writes writes in ten minutes", writes in 9..11)
+    }
+
+    @Test
+    fun `what was not stored yet is stored when the last screen goes`() = runTest {
+        advanceTimeBy(hour)
+        val dir = stored(mapOf(bl to listOf(match("1")), pl to listOf(match("1", feed = pl))), followed = setOf(bl, pl))
+        val repo = liveEvening(dir)
+        val screen = open(repo)
+        advanceTimeBy(45_000)
+        runCurrent()
+        val shown = repo.board.value.today
+        assertTrue("still behind", SportsCacheJson.read(boardFile(dir).readText())!!.today != shown)
+        screen.cancel()
+        runCurrent()
+        assertEquals(shown, SportsCacheJson.read(boardFile(dir).readText())!!.today)
+    }
+
+    @Test
+    fun `a board that stays the same is stored again before a restart would call it old`() = runTest {
+        advanceTimeBy(hour)
+        val dir = stored(mapOf(bl to listOf(match("1"))))
+        val source = FakeSource().apply { boards = { _, next -> if (!next) listOf(match("1")) else emptyList() } }
+        open(repo(source, dir = dir))
+        runCurrent()
+        assertTrue(boardFile(dir).delete())
+        advanceTimeBy(4 * 60_000L)
+        runCurrent()
+        assertFalse("nothing new to store", boardFile(dir).exists())
+        advanceTimeBy(2 * 60_000L)
+        runCurrent()
+        assertTrue(boardFile(dir).exists())
+    }
+
     // --- auto rebuild ---
 
     @Test
