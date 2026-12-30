@@ -4,6 +4,8 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import tv.own.owntv.core.database.entity.EpgHashProjection
 import tv.own.owntv.core.database.entity.EpgChannelEntity
@@ -14,6 +16,9 @@ import tv.own.owntv.core.database.entity.EpgProgrammeLite
 import tv.own.owntv.core.database.entity.EpgProgrammeText
 import tv.own.owntv.core.database.entity.EpgProgrammeTitle
 import tv.own.owntv.core.database.entity.nameKeyOf
+
+/** How much of the guide one statement of a title search covers. */
+private const val SEARCH_SLICE_MS = 3 * 60 * 60_000L
 
 /** EPG storage + now/next lookups. Programmes are kept to a rolling window and pruned. */
 @Dao
@@ -126,39 +131,51 @@ interface EpgDao {
 
     /**
      * Programmes whose title contains [query], in any letter case, and that are on between [from] and
-     * [to] — what Search's "On TV" group is drawn from. Bounded by start time, so it reads through the
-     * `(startMs, stopMs)` index rather than the whole guide.
+     * [to] — what Search's "On TV" group is drawn from, in start order.
+     *
+     * Read a few hours at a time through the `(startMs, stopMs)` index: a running statement cannot be
+     * stopped, so this is where a search that was typed over ends, and a common word is found without
+     * reading the rest. The slices begin a day before [from], for what started earlier and is still on.
      *
      * SQLite's `LIKE` folds ASCII letters only, so a query with any other letter ("один" for "Один")
-     * is matched here instead: the window's titles are read without their rows and compared in their
-     * Unicode lowercase form. The guide keeps no lowercased copy of every title — that would be one
-     * more column written for each of its rows on every guide sync.
+     * is matched here instead: the titles are read without their rows and compared in their Unicode
+     * lowercase form. The guide keeps no lowercased copy of every title — that would be one more column
+     * written for each of its rows on every guide sync.
      */
     suspend fun searchTitles(query: String, from: Long, to: Long, limit: Int): List<EpgProgrammeEntity> {
-        if (query.all { it.code < 128 }) return searchTitlesAscii(query, from, to, limit)
-        val key = nameKeyOf(query)
-        val ids = titlesInWindow(from, to).asSequence()
-            .filter { nameKeyOf(it.title).contains(key) }
-            .map { it.id }
-            .take(limit)
-            .toList()
-        return if (ids.isEmpty()) emptyList() else programmeSummariesByIds(ids)
+        val key = if (query.all { it.code < 128 }) null else nameKeyOf(query)
+        val found = ArrayList<EpgProgrammeEntity>()
+        var start = from - 86_400_000L + 1
+        while (start < to && found.size < limit) {
+            currentCoroutineContext().ensureActive()
+            val end = minOf(start + SEARCH_SLICE_MS, to)
+            val left = limit - found.size
+            if (key == null) {
+                found += titlesStartingBetween(query, start, end, from, left)
+            } else {
+                val ids = titlesInWindow(start, end, from).asSequence().filter { nameKeyOf(it.title).contains(key) }.map { it.id }.take(left).toList()
+                if (ids.isNotEmpty()) found += programmeSummariesByIds(ids)
+            }
+            start = end
+        }
+        return found
     }
 
+    // `+stopMs` for the reason given at [sportsProgrammes].
     @Query(
         "SELECT id, sourceId, epgChannelId, startMs, stopMs, title, NULL AS description, 0 AS contentHash, " +
             "NULL AS categories, NULL AS year, NULL AS rating, NULL AS lengthMin, NULL AS episode " +
-            "FROM epg_programmes WHERE startMs > :from - 86400000 AND startMs < :to AND stopMs > :from " +
+            "FROM epg_programmes WHERE startMs >= :start AND startMs < :end AND +stopMs > :minStop " +
             "AND title LIKE '%' || :query || '%' ORDER BY startMs ASC LIMIT :limit",
     )
-    suspend fun searchTitlesAscii(query: String, from: Long, to: Long, limit: Int): List<EpgProgrammeEntity>
+    suspend fun titlesStartingBetween(query: String, start: Long, end: Long, minStop: Long, limit: Int): List<EpgProgrammeEntity>
 
-    /** Every title on between [from] and [to], in start order — [searchTitles]' case-folded pass. */
+    /** Every title starting in `[start, end)` and on after [minStop], in start order — [searchTitles]' case-folded pass. */
     @Query(
-        "SELECT id, title FROM epg_programmes WHERE startMs > :from - 86400000 AND startMs < :to " +
-            "AND stopMs > :from ORDER BY startMs ASC",
+        "SELECT id, title FROM epg_programmes WHERE startMs >= :start AND startMs < :end " +
+            "AND +stopMs > :minStop ORDER BY startMs ASC",
     )
-    suspend fun titlesInWindow(from: Long, to: Long): List<EpgProgrammeTitle>
+    suspend fun titlesInWindow(start: Long, end: Long, minStop: Long): List<EpgProgrammeTitle>
 
     @Query(
         "SELECT id, sourceId, epgChannelId, startMs, stopMs, title, NULL AS description, 0 AS contentHash, " +

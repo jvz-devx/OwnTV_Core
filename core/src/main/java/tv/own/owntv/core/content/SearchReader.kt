@@ -1,9 +1,12 @@
 package tv.own.owntv.core.content
 
 import androidx.compose.runtime.Immutable
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.last
 import tv.own.owntv.core.customize.CustomizationStore
 import tv.own.owntv.core.customize.CustomizeKeys
 import tv.own.owntv.core.customize.SectionCustomizations
@@ -114,61 +117,12 @@ class SearchReader(
         sources: ActiveProfileSources,
         query: String,
         limit: Int = MATCH_LIMIT,
-    ): SearchResults {
-        if (profileId < 0 || !sources.hasAny) return SearchResults()
-        val fts = ftsQuery(query)
-        val custLive = customize.observeVisible(profileId, MediaType.LIVE).first()
-        val custMovie = customize.observeVisible(profileId, MediaType.MOVIE).first()
-        val custSeries = customize.observeVisible(profileId, MediaType.SERIES).first()
-        val isKids = profileDao.getById(profileId)?.isKids == true
-        val hiddenLiveCats = hiddenCategoryIds(sources.liveSourceIds, MediaType.LIVE, custLive, isKids)
-        val hiddenMovieCats = hiddenCategoryIds(sources.movieSourceIds, MediaType.MOVIE, custMovie, isKids)
-        val hiddenSeriesCats = hiddenCategoryIds(sources.seriesSourceIds, MediaType.SERIES, custSeries, isKids)
-        return SearchResults(
-            channels = if (sources.liveSourceIds.isEmpty()) emptyList() else
-                (
-                    if (fts != null) channelDao.searchListDetailedFts(fts, sources.liveSourceIds, limit)
-                    else channelDao.searchListDetailed(nameKeyOf(query), sources.liveSourceIds, limit)
-                    )
-                    .sameNamesInPlaylistOrder(sources.liveSourceIds, { it.channel.nameKey }) { it.channel.sourceId }
-                    .filter {
-                        CustomizeKeys.channel(it.channel) !in custLive.hiddenItems &&
-                            (it.channel.categoryId == null || it.channel.categoryId !in hiddenLiveCats)
-                    }
-                    .map { row ->
-                        custLive.itemNames[CustomizeKeys.channel(row.channel)]
-                            ?.let { row.copy(channel = row.channel.copy(name = it)) } ?: row
-                    },
-            movies = if (sources.movieSourceIds.isEmpty()) emptyList() else
-                (
-                    if (fts != null) movieDao.searchListFts(fts, sources.movieSourceIds, limit)
-                    else movieDao.searchList(nameKeyOf(query), sources.movieSourceIds, limit)
-                    )
-                    .sameNamesInPlaylistOrder(sources.movieSourceIds, { it.nameKey }) { it.sourceId }
-                    .filter {
-                        CustomizeKeys.movie(it) !in custMovie.hiddenItems &&
-                            (it.categoryId == null || it.categoryId !in hiddenMovieCats)
-                    }
-                    .map { m -> custMovie.itemNames[CustomizeKeys.movie(m)]?.let { m.copy(name = it) } ?: m },
-            series = if (sources.seriesSourceIds.isEmpty()) emptyList() else
-                (
-                    if (fts != null) seriesDao.searchListFts(fts, sources.seriesSourceIds, limit)
-                    else seriesDao.searchList(nameKeyOf(query), sources.seriesSourceIds, limit)
-                    )
-                    .sameNamesInPlaylistOrder(sources.seriesSourceIds, { it.nameKey }) { it.sourceId }
-                    .filter {
-                        CustomizeKeys.series(it) !in custSeries.hiddenItems &&
-                            (it.categoryId == null || it.categoryId !in hiddenSeriesCats)
-                    }
-                    .map { s -> custSeries.itemNames[CustomizeKeys.series(s)]?.let { s.copy(name = it) } ?: s },
-            programmes = if (sources.liveSourceIds.isEmpty()) emptyList() else
-                programmes(query.trim(), sources.liveSourceIds, custLive, hiddenLiveCats),
-        )
-    }
+    ): SearchResults = searchSteps(profileId, sources, query, limit).last().results
 
     /**
-     * [search] in steps, so the catalogue can be shown before the guide has been searched. The last
-     * step has nothing pending and equals what [search] returns. For now that is the only step.
+     * [search] in steps, so the catalogue can be shown before the guide has been searched: the channels,
+     * films and shows first, then the same with the programmes. The last step has nothing pending and
+     * equals what [search] returns. A collector that goes away stops the search of the guide.
      */
     fun searchSteps(
         profileId: Long,
@@ -176,7 +130,68 @@ class SearchReader(
         query: String,
         limit: Int = MATCH_LIMIT,
     ): Flow<SearchStep> = flow {
-        emit(SearchStep(query, search(profileId, sources, query, limit), programmesPending = false))
+        if (profileId < 0 || !sources.hasAny) {
+            emit(SearchStep(query, SearchResults(), programmesPending = false))
+            return@flow
+        }
+        val fts = ftsQuery(query)
+        val custLive = customize.observeVisible(profileId, MediaType.LIVE).first()
+        val custMovie = customize.observeVisible(profileId, MediaType.MOVIE).first()
+        val custSeries = customize.observeVisible(profileId, MediaType.SERIES).first()
+        val isKids = profileDao.getById(profileId)?.isKids == true
+        val liveSourceIds = sources.liveSourceIds
+        val hiddenLiveCats = hiddenCategoryIds(liveSourceIds, MediaType.LIVE, custLive, isKids)
+        val catalogue = SearchResults(
+            channels = channels(query, fts, liveSourceIds, custLive, hiddenLiveCats, limit),
+            movies = movies(query, fts, sources.movieSourceIds, custMovie, isKids, limit),
+            series = series(query, fts, sources.seriesSourceIds, custSeries, isKids, limit),
+        )
+        if (liveSourceIds.isEmpty()) {
+            emit(SearchStep(query, catalogue, programmesPending = false))
+            return@flow
+        }
+        emit(SearchStep(query, catalogue, programmesPending = true))
+        val programmes = programmes(query.trim(), liveSourceIds, custLive, hiddenLiveCats)
+        emit(SearchStep(query, catalogue.copy(programmes = programmes), programmesPending = false))
+    }.flowOn(Dispatchers.Default)
+
+    private suspend fun channels(
+        query: String, fts: String?, sourceIds: List<Long>, cust: SectionCustomizations, hiddenCats: Set<Long>, limit: Int,
+    ): List<ChannelSearchResult> {
+        if (sourceIds.isEmpty()) return emptyList()
+        val rows = if (fts != null) channelDao.searchListDetailedFts(fts, sourceIds, limit)
+        else channelDao.searchListDetailed(nameKeyOf(query), sourceIds, limit)
+        return rows.sameNamesInPlaylistOrder(sourceIds, { it.channel.nameKey }) { it.channel.sourceId }
+            .filter {
+                CustomizeKeys.channel(it.channel) !in cust.hiddenItems &&
+                    (it.channel.categoryId == null || it.channel.categoryId !in hiddenCats)
+            }
+            .map { row ->
+                cust.itemNames[CustomizeKeys.channel(row.channel)]
+                    ?.let { row.copy(channel = row.channel.copy(name = it)) } ?: row
+            }
+    }
+
+    private suspend fun movies(
+        query: String, fts: String?, sourceIds: List<Long>, cust: SectionCustomizations, isKids: Boolean, limit: Int,
+    ): List<MovieEntity> {
+        if (sourceIds.isEmpty()) return emptyList()
+        val hiddenCats = hiddenCategoryIds(sourceIds, MediaType.MOVIE, cust, isKids)
+        val rows = if (fts != null) movieDao.searchListFts(fts, sourceIds, limit) else movieDao.searchList(nameKeyOf(query), sourceIds, limit)
+        return rows.sameNamesInPlaylistOrder(sourceIds, { it.nameKey }) { it.sourceId }
+            .filter { CustomizeKeys.movie(it) !in cust.hiddenItems && (it.categoryId == null || it.categoryId !in hiddenCats) }
+            .map { m -> cust.itemNames[CustomizeKeys.movie(m)]?.let { m.copy(name = it) } ?: m }
+    }
+
+    private suspend fun series(
+        query: String, fts: String?, sourceIds: List<Long>, cust: SectionCustomizations, isKids: Boolean, limit: Int,
+    ): List<SeriesEntity> {
+        if (sourceIds.isEmpty()) return emptyList()
+        val hiddenCats = hiddenCategoryIds(sourceIds, MediaType.SERIES, cust, isKids)
+        val rows = if (fts != null) seriesDao.searchListFts(fts, sourceIds, limit) else seriesDao.searchList(nameKeyOf(query), sourceIds, limit)
+        return rows.sameNamesInPlaylistOrder(sourceIds, { it.nameKey }) { it.sourceId }
+            .filter { CustomizeKeys.series(it) !in cust.hiddenItems && (it.categoryId == null || it.categoryId !in hiddenCats) }
+            .map { s -> cust.itemNames[CustomizeKeys.series(s)]?.let { s.copy(name = it) } ?: s }
     }
 
     /**
@@ -313,6 +328,8 @@ class SearchReader(
         /** Keys per IN (…) lookup, inside SQLite's variable limit. */
         private const val KEY_CHUNK = 400
 
+        private val NOT_A_WORD = Regex("[^\\p{L}\\p{Nd}]+")
+
         /**
          * A sanitized FTS4 MATCH expression: the text is split at every character that is not a letter
          * or digit and each word becomes a prefix term ("harry pot" → "harry* pot*", implicit AND). The
@@ -323,7 +340,7 @@ class SearchReader(
          * which is the accepted trade-off for an index-served search over ~220k rows per keystroke.
          */
         fun ftsQuery(query: String): String? {
-            val tokens = query.split(Regex("[^\\p{L}\\p{Nd}]+")).filter { it.isNotEmpty() }
+            val tokens = query.split(NOT_A_WORD).filter { it.isNotEmpty() }
             if (tokens.isEmpty()) return null
             return tokens.joinToString(" ") { "$it*" }
         }
