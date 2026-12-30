@@ -1,0 +1,241 @@
+package tv.own.owntv.player
+
+import android.app.ActivityManager
+import android.content.ComponentCallbacks2
+import android.graphics.SurfaceTexture
+import android.view.Surface
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import okhttp3.OkHttpClient
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import tv.own.owntv.core.network.ConnectivityObserver
+import tv.own.owntv.core.network.StreamingHttpClient
+import tv.own.owntv.core.player.BoxMemory
+import tv.own.owntv.core.player.MemoryAlarm
+import tv.own.owntv.core.player.MemoryPressure
+import tv.own.owntv.core.player.PlaybackPrefsStore
+import tv.own.owntv.core.player.PlayerBudget
+
+/** What the engines hold on a box with little memory, and what they give back when it runs short. */
+@UnstableApi
+@Suppress("DEPRECATION")
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class WeakBoxTest {
+    private val mib = 1024 * 1024
+    private val tiny = PlayerBudget.of(BoxMemory.TINY, 0)
+    private val tv = PlayerBudget.of(BoxMemory.TV, 0)
+
+    private val h = MpvHarness(attachInitially = false)
+    private val players = mutableListOf<ExoPlayer>()
+    private val live = engine()
+    private val hero = HeroPreviewEngine(h.app, StreamingHttpClient(OkHttpClient()))
+    private val pool = LiveEnginePool { engine().also { it.playerBudget = live.playerBudget } }
+    private val engines = PlaybackEngines(h.player, live, pool, hero)
+    private val raised = mutableListOf<MemoryPressure>()
+    private val listening = CoroutineScope(Dispatchers.Unconfined).also { it.launch { MemoryAlarm.raised.collect { p -> raised += p } } }
+
+    private fun engine() = LivePreviewEngine(
+        h.app, StreamingHttpClient(OkHttpClient()), PlayerDiagnostics(), h.settings,
+        ConnectivityObserver(h.app), PlaybackPrefsStore(inert(), h.settings, inert()),
+    ).also { it.playerFactory = { builder -> builder.build().also { p -> players += p } } }
+
+    private fun box(budget: PlayerBudget) {
+        memory(availMib = 500) // Robolectric's own answer is none at all, which is a shortage
+        h.player.playerBudget = budget
+        live.playerBudget = budget
+        hero.playerBudget = budget
+    }
+
+    private fun critical() { engines.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL); h.settle() }
+
+    // Port 1 answers nobody: enough to have a player built and asked to play.
+    private fun tune(engine: LivePreviewEngine, channel: Int) { engine.play("http://127.0.0.1:1/$channel", muted = true); h.idle() }
+
+    private fun memory(availMib: Long) {
+        val info = ActivityManager.MemoryInfo().apply { availMem = availMib shl 20; threshold = 100L shl 20; totalMem = 1L shl 30 }
+        shadowOf(h.app.getSystemService(ActivityManager::class.java)).setMemoryInfo(info)
+    }
+
+    @After
+    fun tearDown() {
+        listening.cancel()
+        engines.onAppBackgrounded()
+        pool.releaseAll()
+        live.release()
+        hero.release()
+        h.player.release()
+    }
+
+    // --- mpv ---
+
+    @Test
+    fun `mpv keeps its past to its own small cache on a weak box only`() {
+        box(tiny)
+        h.recreateSurface()
+        assertEquals("16MiB", h.core.props["demuxer-max-bytes"])
+        assertEquals("8MiB", h.core.props["demuxer-max-back-bytes"])
+        assertEquals("no", h.core.props["demuxer-donate-buffer"])
+        engines.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW); h.settle()
+        assertEquals("10MiB", h.core.props["demuxer-max-bytes"])
+        assertEquals("2MiB", h.core.props["demuxer-max-back-bytes"])
+        h.playFilm("http://h/1.mkv")
+        assertEquals("16MiB", h.core.props["demuxer-max-bytes"])
+        assertEquals("8MiB", h.core.props["demuxer-max-back-bytes"])
+    }
+
+    @Test
+    fun `a 2 GB television sets mpv up as before`() {
+        box(tv)
+        h.recreateSurface()
+        assertEquals("48MiB", h.core.props["demuxer-max-bytes"])
+        assertNull(h.core.props["demuxer-donate-buffer"])
+        h.player.detachSurface(); h.settle()
+        critical()
+        assertFalse(h.core.destroyed)
+        assertEquals("24MiB", h.core.props["demuxer-max-bytes"])
+        assertEquals("8MiB", h.core.props["demuxer-max-back-bytes"])
+    }
+
+    @Test
+    fun `an idle mpv goes under critical pressure and the next film gets a new one`() {
+        box(tiny)
+        h.recreateSurface()
+        h.playFilm("http://h/1.mkv"); h.opened()
+        critical()
+        assertFalse("it plays", h.core.destroyed)
+        h.player.stop(); h.settle()
+        critical()
+        assertFalse("its picture is on the screen", h.core.destroyed)
+        h.player.detachSurface(); h.settle()
+        val token = h.player.surfaceResetToken.value
+        val first = h.core
+        critical()
+        assertTrue(first.destroyed)
+        assertEquals("no new surface is asked for", token, h.player.surfaceResetToken.value)
+        h.recreateSurface()
+        h.playFilm("http://h/2.mkv"); h.opened()
+        assertNotSame(first, h.core)
+        assertEquals(listOf("http://h/2.mkv"), h.core.loads)
+        assertTrue(h.player.isPlaying.value)
+    }
+
+    // --- ExoPlayer live ---
+
+    @Test
+    fun `critical pressure makes the next channel's buffer smaller on a weak box`() {
+        box(tiny)
+        tune(live, 1)
+        assertEquals(10 * mib, live.builtLiveBytes)
+        critical()
+        assertEquals("the channel playing now is left alone", 1, players.size)
+        tune(live, 2)
+        assertEquals(6 * mib, live.builtLiveBytes)
+        tune(live, 3)
+        assertEquals("rebuilt once", 2, players.size)
+    }
+
+    @Test
+    fun `a 2 GB television keeps its live player`() {
+        box(tv)
+        tune(live, 1)
+        critical()
+        tune(live, 2)
+        assertEquals(16 * mib, live.builtLiveBytes)
+        assertEquals(1, players.size)
+    }
+
+    @Test
+    fun `a tile of Multiview gets a share`() {
+        box(tiny)
+        repeat(4) { tune(pool.engineFor(it), it) }
+        assertEquals(List(4) { 6 * mib }, List(4) { pool.peek(it)!!.builtLiveBytes })
+        pool.giveSoundTo(2)
+        assertEquals("moving the sound rebuilds nothing", 4, players.size)
+    }
+
+    // --- the preview on Home ---
+
+    @Test
+    fun `the preview's player goes when it has been idle for a while`() {
+        box(tiny)
+        hero.setSurface(Surface(SurfaceTexture(0)))
+        hero.play("http://127.0.0.1:1/a.mp4"); h.idle()
+        val first = hero.player
+        assertNotNull(first)
+        assertEquals(1080, first!!.trackSelectionParameters.maxVideoHeight)
+        hero.stop()
+        h.advance(5_000)
+        hero.play("http://127.0.0.1:1/b.mp4"); h.idle()
+        assertSame("the next title uses it again", first, hero.player)
+        hero.stop()
+        h.advance(HeroPreviewEngine.IDLE_RELEASE_MS + 200)
+        assertNull(hero.player)
+        hero.play("http://127.0.0.1:1/c.mp4"); h.idle()
+        critical()
+        assertNull(hero.player)
+        assertEquals(HeroPreviewEngine.State.IDLE, hero.state.value)
+    }
+
+    @Test
+    fun `a 2 GB television keeps the preview's player`() {
+        box(tv)
+        hero.play("http://127.0.0.1:1/a.mp4"); h.idle()
+        assertEquals(Int.MAX_VALUE, hero.player!!.trackSelectionParameters.maxVideoHeight)
+        critical()
+        hero.stop()
+        h.advance(HeroPreviewEngine.IDLE_RELEASE_MS + 200)
+        assertNotNull(hero.player)
+    }
+
+    // --- the source of pressure from Android 14 ---
+
+    @Test
+    fun `the app hears of a shortage while it is in front, once`() {
+        box(tiny)
+        engines.onAppForegrounded()
+        h.advance(6_000)
+        assertEquals(emptyList<MemoryPressure>(), raised)
+        memory(availMib = 150)
+        h.advance(12_000)
+        assertEquals(listOf(MemoryPressure.LOW), raised)
+        memory(availMib = 90)
+        h.advance(6_000)
+        memory(availMib = 500)
+        h.advance(12_000)
+        memory(availMib = 90)
+        h.advance(12_000)
+        assertEquals(listOf(MemoryPressure.LOW, MemoryPressure.CRITICAL), raised)
+        engines.onAppBackgrounded()
+        memory(availMib = 500)
+        h.advance(70_000)
+        memory(availMib = 90)
+        h.advance(12_000)
+        assertEquals("nobody asks behind the launcher", 2, raised.size)
+    }
+
+    @Test
+    fun `an older Android's own signal reaches the app too`() {
+        box(tiny)
+        engines.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)
+        engines.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)
+        critical()
+        assertEquals(listOf(MemoryPressure.LOW, MemoryPressure.CRITICAL), raised)
+    }
+}
