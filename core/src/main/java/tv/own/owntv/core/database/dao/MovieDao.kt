@@ -238,20 +238,22 @@ interface MovieDao {
     @Query("SELECT COUNT(*) FROM movies WHERE categoryId = :categoryId")
     fun countByCategory(categoryId: Long): Flow<Int>
 
-    /** [countByCategory] for every category of [sourceIds] at once — the counts beside each Movies category. */
+    /** [countByCategory] for every category of [sourceIds] at once — the counts beside each Movies category.
+     *  Asked by category, an index on categoryId answers it; asked by playlist, every row is looked up. */
     @Query(
         "SELECT categoryId, COUNT(*) AS itemCount FROM movies " +
-            "WHERE sourceId IN (:sourceIds) AND categoryId IS NOT NULL GROUP BY categoryId",
+            "WHERE categoryId IN (SELECT id FROM categories WHERE sourceId IN (:sourceIds) AND mediaType = 'MOVIE') GROUP BY categoryId",
     )
     fun observeCountsByCategory(sourceIds: List<Long>): Flow<List<CategoryItemCount>>
 
     @Query("SELECT COUNT(*) FROM movies WHERE sourceId IN (:sourceIds)")
     fun countAll(sourceIds: List<Long>): Flow<Int>
 
-    /** "All Movies" count with hidden categories excluded (matches the filtered ALL list). */
+    /** "All Movies" count with hidden categories excluded (matches the filtered ALL list).
+     *  All of them less the hidden ones, so both halves come from an index alone. */
     @Query(
-        "SELECT COUNT(*) FROM movies WHERE sourceId IN (:sourceIds) " +
-            "AND (categoryId IS NULL OR categoryId NOT IN (:excludedCategoryIds))",
+        "SELECT (SELECT COUNT(*) FROM movies WHERE sourceId IN (:sourceIds)) - (SELECT COUNT(*) FROM movies WHERE categoryId IN " +
+            "(SELECT id FROM categories WHERE id IN (:excludedCategoryIds) AND sourceId IN (:sourceIds)))",
     )
     fun countAllExcluding(sourceIds: List<Long>, excludedCategoryIds: List<Long>): Flow<Int>
 
