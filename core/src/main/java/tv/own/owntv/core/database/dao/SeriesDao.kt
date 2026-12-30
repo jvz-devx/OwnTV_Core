@@ -6,10 +6,15 @@ import androidx.room.Embedded
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.RawQuery
+import androidx.room.RoomRawQuery
 import androidx.room.Transaction
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 import tv.own.owntv.core.catalog.withProviderCatalogMetadata
+import tv.own.owntv.core.content.ListedSeries
+import tv.own.owntv.core.content.MergedPagingSource
+import tv.own.owntv.core.content.MergedSort
 import tv.own.owntv.core.content.pagedInPlaylistOrder
 import tv.own.owntv.core.database.entity.ContentHashProjection
 import tv.own.owntv.core.database.entity.EpisodeEntity
@@ -148,8 +153,8 @@ interface SeriesDao {
     @Query("SELECT * FROM series WHERE categoryId = :categoryId ORDER BY nameKey ASC, name ASC")
     fun pagingByCategoryAlpha(categoryId: Long): PagingSource<Int, SeriesEntity>
 
-    @Query("SELECT * FROM series WHERE sourceId IN (:sourceIds) ORDER BY nameKey ASC, name ASC")
-    fun pagingAll(sourceIds: List<Long>): PagingSource<Int, SeriesEntity>
+    /** By name. This and the lists by rating and date: see [MergedPagingSource]. */
+    fun pagingAll(sourceIds: List<Long>): PagingSource<Int, SeriesEntity> = merged(sourceIds, MergedSort.NAME)
 
     /** Playlist by playlist in the order of [sourceIds], each in its provider's own order. */
     fun pagingAllOriginal(sourceIds: List<Long>): PagingSource<Int, SeriesEntity> =
@@ -159,17 +164,28 @@ interface SeriesDao {
     fun pagingAllBySource(sourceIds: List<Long>): PagingSource<Int, SeriesEntity>
 
     // Highest provider rating first; unrated (NULL) sink to the bottom (SQLite sorts NULL last in DESC).
-    // Index-served by (sourceId, rating, name) / (categoryId, rating, name) — see MIGRATION_10_11.
-    @Query("SELECT * FROM series WHERE sourceId IN (:sourceIds) ORDER BY rating DESC, name ASC")
-    fun pagingAllRating(sourceIds: List<Long>): PagingSource<Int, SeriesEntity>
+    fun pagingAllRating(sourceIds: List<Long>): PagingSource<Int, SeriesEntity> = merged(sourceIds, MergedSort.RATING)
 
+    // Index-served by (categoryId, rating, name) — see MIGRATION_10_11.
     @Query("SELECT * FROM series WHERE categoryId = :categoryId ORDER BY rating DESC, name ASC")
     fun pagingByCategoryRating(categoryId: Long): PagingSource<Int, SeriesEntity>
 
     // Date added / last modification (newest first). NULLs sort lowest in SQLite, so unknown
     // dates land last and fall through to sortOrder DESC (reverse playlist order).
-    @Query("SELECT * FROM series WHERE sourceId IN (:sourceIds) ORDER BY addedAt DESC, sortOrder DESC, id DESC")
-    fun pagingAllDateAdded(sourceIds: List<Long>): PagingSource<Int, SeriesEntity>
+    fun pagingAllDateAdded(sourceIds: List<Long>): PagingSource<Int, SeriesEntity> = merged(sourceIds, MergedSort.DATE_ADDED)
+
+    private fun merged(sourceIds: List<Long>, sort: MergedSort): PagingSource<Int, SeriesEntity> =
+        MergedPagingSource("series", sort, sourceIds, changes(), ::listed, ::countAllOnce)
+
+    @RawQuery
+    suspend fun listed(query: RoomRawQuery): List<ListedSeries>
+
+    /** Never has a row: it only tells that the table changed. */
+    @Query("SELECT id, NULL AS position FROM series WHERE 0")
+    fun changes(): PagingSource<Int, PlacedItem>
+
+    @Query("SELECT COUNT(*) FROM series WHERE sourceId IN (:sourceIds)")
+    suspend fun countAllOnce(sourceIds: List<Long>): Int
 
     @Query("SELECT * FROM series WHERE categoryId = :categoryId ORDER BY addedAt DESC, sortOrder DESC, id DESC")
     fun pagingByCategoryDateAdded(categoryId: Long): PagingSource<Int, SeriesEntity>
