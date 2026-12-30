@@ -6,6 +6,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -14,6 +15,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -35,6 +37,7 @@ import tv.own.owntv.core.model.DownloadStatus
 import tv.own.owntv.core.model.MediaType
 import tv.own.owntv.core.network.HttpClient
 import tv.own.owntv.core.network.StreamHeaders
+import tv.own.owntv.core.player.PlayerBudget
 import tv.own.owntv.core.settings.SettingsRepository
 import tv.own.owntv.core.settings.SourceOverrides
 import tv.own.owntv.core.stalker.StalkerClient
@@ -113,6 +116,10 @@ class DownloadEngine(
     /** Set whenever a row is queued, so a drain that is about to finish takes one more look. */
     @Volatile
     private var queueDirty = false
+
+    /** Null until a download asked the device; a test gives its own. */
+    internal var fewBlocks: Boolean? = null
+    internal var rampIntervalMs = RAMP_INTERVAL_MS
 
     private val _singleStreamBusy = MutableStateFlow<Set<Long>>(emptySet())
 
@@ -468,8 +475,8 @@ class DownloadEngine(
      * multi-connection downloads slower there than one connection (5 MB/s against 14). Written in
      * order, the file on disk is always a clean prefix, so a resume is just "Range from its length".
      *
-     * At most one block per connection plus [AHEAD_BLOCKS] wait in memory. A block whose connection
-     * failed goes back to the front of the queue; the attempt fails only when no connection is left.
+     * How many blocks may be in memory is up to [blocksFor]. A block whose connection failed goes back
+     * to the front of the queue; the attempt fails only when no connection is left.
      */
     private suspend fun runBlocks(
         id: Long,
@@ -480,46 +487,61 @@ class DownloadEngine(
         resolved: Resolved,
         onProgress: (DownloadProgress) -> Unit,
     ): Boolean = coroutineScope {
-        val ready = ConcurrentHashMap<Long, ByteArray>()
-        val retry = java.util.concurrent.ConcurrentLinkedDeque<Long>()
-        val next = java.util.concurrent.atomic.AtomicLong(existing)
+        val blocks = DownloadBlocks(existing, total, BLOCK_BYTES)
         val workers = ArrayList<Job>()
+        // How many there are, for the workers themselves.
+        val connections = java.util.concurrent.atomic.AtomicInteger()
+        // The writer sleeps until a block is there or a connection ended; a worker until there may be room for one.
+        val arrived = Channel<Unit>(Channel.CONFLATED)
+        val room = MutableStateFlow(0)
         var written = existing
         var lastError: DownloadFailure? = null
-        val ramp = ConnectionRamp()
+        val few = fewBlocks()
+        val ramp = ConnectionRamp(if (few) FEW_CONNECTIONS else ConnectionRamp.MAX_CONNECTIONS)
         val rate = TransferRate()
         // How many connections the ramp has earned so far. Starts at one.
         var wanted = 1
 
-        fun moreToFetch() = retry.isNotEmpty() || next.get() < total
-
-        /** The next block to fetch, or null when every block is taken. */
-        fun takeBlock(): Long? = retry.pollFirst() ?: next.getAndAdd(BLOCK_BYTES).takeIf { it < total }
-
         fun startWorker() {
-            workers += launch(Dispatchers.IO) {
+            val worker = launch(Dispatchers.IO) {
                 while (isActive) {
-                    // Never run far ahead of what is written: memory, not the network, is the limit there.
-                    while (isActive && ready.size >= workers.size + AHEAD_BLOCKS) delay(20)
-                    val start = takeBlock() ?: return@launch
+                    val seen = room.value
+                    val block = blocks.take(blocksFor(connections.get(), few))
+                    if (block == null) {
+                        if (!blocks.moreToFetch) return@launch
+                        // Never run far ahead of what is written: memory, not the network, is the limit there.
+                        room.first { it != seen }
+                        continue
+                    }
+                    var whole = false
                     try {
-                        ready[start] = fetchBlock(resolved, start, minOf(start + BLOCK_BYTES, total))
+                        fetchBlock(resolved, block)
+                        whole = true
                     } catch (e: CancellationException) {
-                        retry.addFirst(start)
                         throw e
                     } catch (e: DownloadFailure) {
-                        retry.addFirst(start)
                         lastError = e
                         // The provider said no to this connection: hold at what is left, ask for no more.
                         if (e.reason == DownloadReason.ACCOUNT_BUSY || e.reason == DownloadReason.REFUSED) ramp.stop()
                         return@launch
                     } catch (e: Exception) {
-                        retry.addFirst(start)
                         lastError = DownloadFailure(DownloadReasons.ofError(e))
                         return@launch
+                    } finally {
+                        if (whole) {
+                            blocks.loaded(block)
+                            arrived.trySend(Unit)
+                        } else {
+                            blocks.failed(block)
+                            room.update { it + 1 }
+                        }
                     }
                 }
             }
+            worker.invokeOnCompletion { arrived.trySend(Unit) }
+            workers += worker
+            connections.set(workers.size)
+            room.update { it + 1 }
         }
 
         downloadDao.updateProgress(id, DownloadStatus.RUNNING, written, total, System.currentTimeMillis(), null, null)
@@ -531,16 +553,19 @@ class DownloadEngine(
             target.openOutput(append = existing > 0).use { out ->
                 while (written < total) {
                     // Write every block that is next in line.
-                    val block = ready.remove(written)
+                    val block = blocks.next(written)
                     if (block != null) {
-                        out.write(block)
-                        written += block.size
+                        out.write(block.bytes, 0, block.length)
+                        written += block.length
+                        blocks.written(block)
+                        room.update { it + 1 }
                         continue
                     }
-                    delay(WRITE_POLL_MS)
-                    val ended = workers.filter { !it.isActive }
-                    workers.removeAll(ended)
-                    if (ended.isNotEmpty() && moreToFetch()) {
+                    withTimeoutOrNull(ticks.left(System.currentTimeMillis())) { arrived.receive() }
+                    val before = workers.size
+                    workers.removeAll { it.isCompleted }
+                    connections.set(workers.size)
+                    if (workers.size < before && blocks.moreToFetch) {
                         // A connection failed. With none left the attempt has failed (the attempt loop
                         // retries it with its back-off); otherwise hold at what is still running.
                         if (workers.isEmpty()) throw lastError ?: DownloadFailure(DownloadReason.CONNECTION_LOST)
@@ -556,11 +581,11 @@ class DownloadEngine(
                     wanted = minOf(wanted, cap)
                     // Something else started on this playlist (a channel, a recording): give streams back.
                     workers.drop(cap).forEach { it.cancel() }
-                    if (now - lastRampAt >= RAMP_INTERVAL_MS) {
+                    if (now - lastRampAt >= rampIntervalMs) {
                         lastRampAt = now
                         if (ramp.shouldAdd(workers.size, cap, speed)) wanted = workers.size + 1
                     }
-                    while (workers.count { it.isActive && !it.isCancelled } < wanted && moreToFetch()) startWorker()
+                    while (workers.count { it.isActive && !it.isCancelled } < wanted && blocks.moreToFetch) startWorker()
                 }
             }
         } finally {
@@ -572,24 +597,30 @@ class DownloadEngine(
         true
     }
 
-    /** One block `[start, end)` into memory; anything but exactly those bytes is a failure. */
-    private fun fetchBlock(resolved: Resolved, start: Long, end: Long): ByteArray {
-        transferClient(resolved).newCall(request(resolved, start, end - 1)).execute().use { resp ->
+    /** Whether this device is short of memory: then a download may not take 60 MB of it. */
+    private fun fewBlocks(): Boolean = fewBlocks ?: PlayerBudget.of(context).lowSpec.also { fewBlocks = it }
+
+    /** How many blocks may be in memory at once, those still coming in counted too. */
+    private fun blocksFor(connections: Int, few: Boolean): Int =
+        connections + if (few) AHEAD_BLOCKS else maxOf(connections + 1, AHEAD_BLOCKS)
+
+    /** Fills [block]; anything but exactly its bytes is a failure. */
+    private fun fetchBlock(resolved: Resolved, block: DownloadBlocks.Block) {
+        val start = block.start
+        transferClient(resolved).newCall(request(resolved, start, start + block.length - 1)).execute().use { resp ->
             if (!resp.isSuccessful) throw DownloadFailure(DownloadReasons.ofHttp(resp.code), resp.code)
             // A 200, or a range starting elsewhere, would put the wrong bytes in this block.
             val from = resp.header("Content-Range")?.substringAfter("bytes", "")?.trim()?.substringBefore('-')?.toLongOrNull()
             if (resp.code != 206 || from != start) throw DownloadFailure(DownloadReason.HTTP_ERROR, resp.code)
-            val buf = ByteArray((end - start).toInt())
             var off = 0
             resp.body.byteStream().use { input ->
-                while (off < buf.size) {
-                    val n = input.read(buf, off, buf.size - off)
+                while (off < block.length) {
+                    val n = input.read(block.bytes, off, block.length - off)
                     if (n < 0) break
                     off += n
                 }
             }
-            if (off != buf.size) throw DownloadFailure(DownloadReason.CONNECTION_LOST)
-            return buf
+            if (off != block.length) throw DownloadFailure(DownloadReason.CONNECTION_LOST)
         }
     }
 
@@ -684,17 +715,17 @@ class DownloadEngine(
         /** How often it is also written down. Every write makes each page that lists downloads read them all again. */
         const val SAVE_INTERVAL_MS = 5_000L
 
-        /** How often the writer looks for the next block when it is not there yet. */
-        const val WRITE_POLL_MS = 10L
-
         /** How long each connection count is measured before deciding on one more. */
         const val RAMP_INTERVAL_MS = 3_000L
 
         /** What one connection fetches at a time; also the step in which the file grows. */
-        const val BLOCK_BYTES = 4L * 1024 * 1024
+        const val BLOCK_BYTES = 4 * 1024 * 1024
 
         /** Blocks that may wait in memory beyond one per connection, for a slow block ahead of them. */
         const val AHEAD_BLOCKS = 2
+
+        /** The most connections on a device short of memory: with [AHEAD_BLOCKS] that is 24 MB of blocks. */
+        const val FEW_CONNECTIONS = 4
 
         /** Below this much left, a file is fetched over one connection. */
         const val MIN_SPLIT_BYTES = 16L * 1024 * 1024

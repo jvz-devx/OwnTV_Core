@@ -15,4 +15,7 @@ internal class Pace(private val everyMs: Long) {
         last = now
         return true
     }
+
+    /** How long until [due] may say yes again; at least one, for a wait that has to end. */
+    fun left(now: Long): Long = if (begun && now >= last) (everyMs - (now - last)).coerceAtLeast(1) else 1
 }

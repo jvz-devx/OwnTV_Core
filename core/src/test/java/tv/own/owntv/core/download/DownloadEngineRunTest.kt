@@ -144,7 +144,7 @@ class DownloadEngineRunTest {
             jellyfin = JellyfinClient(context, client),
             downloadServer = DownloadServer(client, DownloadServerProfileStore(context)),
             connectivity = ConnectivityObserver(context),
-        )
+        ).apply { fewBlocks = false; rampIntervalMs = 300 }
     }
 
     private fun run(seconds: Long = 60, onProgress: (DownloadProgress) -> Unit = {}) =
@@ -188,5 +188,74 @@ class DownloadEngineRunTest {
         assertEquals(DownloadStatus.RUNNING, row.status)
         assertEquals(file.length(), row.downloadedBytes)
         work.cancel()
+    }
+
+    /** Counts the requests that are open at the same time, beyond the first one that only asks for the size. */
+    private class Open {
+        private var now = 0
+        var most = 0
+            private set
+
+        @Synchronized fun one() { now++; most = maxOf(most, now) }
+        @Synchronized fun less() { now-- }
+    }
+
+    @Test
+    fun `a file in pieces over several connections is the same file`() {
+        film = Random(3).nextBytes(50_000_001)
+        val open = Open()
+        send = { from, until, out ->
+            open.one()
+            try { drip(from, until, out) } finally { open.less() }
+        }
+        run()
+        assertWhole()
+        assertTrue("${open.most} at once", open.most > 1)
+    }
+
+    @Test
+    fun `a connection that breaks does not stop the ones that go on`() {
+        film = Random(4).nextBytes(60_000_000)
+        val broken = CopyOnWriteArrayList<Long>()
+        send = { from, until, out ->
+            // The third piece breaks halfway, the first time, once others are on their way.
+            if (from == 3 * PIECE && broken.addIfAbsent(from.toLong())) {
+                Thread.sleep(1_500)
+                out.write(film, from, PIECE / 2)
+                out.flush()
+            } else {
+                drip(from, until, out)
+            }
+        }
+        run()
+        assertWhole()
+        assertEquals("fetched twice", 2, asked.count { it == 3L * PIECE })
+    }
+
+    @Test
+    fun `a download that was stopped goes on where the file ends`() {
+        film = Random(5).nextBytes(40_000_000)
+        file.writeBytes(film.copyOf(7_000_001))
+        run()
+        assertWhole()
+        assertTrue(asked.toString(), asked.all { it >= 7_000_001 })
+    }
+
+    @Test
+    fun `a device short of memory opens no more than four connections`() {
+        engine.fewBlocks = true
+        film = Random(6).nextBytes(120_000_000)
+        val open = Open()
+        send = { from, until, out ->
+            open.one()
+            try { drip(from, until, out) } finally { open.less() }
+        }
+        run()
+        assertWhole()
+        assertTrue("${open.most} at once", open.most in 2..5) // the one that asked for the size may still be open
+    }
+
+    private companion object {
+        const val PIECE = 4 * 1024 * 1024
     }
 }
