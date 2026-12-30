@@ -4,10 +4,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import tv.own.owntv.core.customize.CustomizationStore
 import tv.own.owntv.core.customize.EpgMatchResolver
 import tv.own.owntv.core.database.dao.EpgDao
@@ -52,15 +54,26 @@ object EpgLogoStore {
                 epgDao.observeChannelIcons(sourceIds.toList()).collectLatest { rows ->
                     // Several enabled feeds can carry the same channel: first one wins, which is stable
                     // because the DAO returns rows in source order.
-                    icons = rows.associate { it.epgChannelId to it.iconUrl }
+                    val found = withContext(Dispatchers.Default) { rows.associate { it.epgChannelId to it.iconUrl } }
+                    prepared(matches, found.isNotEmpty())
+                    icons = found
                 }
             }
         }
         scope.launch {
             settings.activeProfileId
                 .flatMapLatest { profileId -> customize.observe(profileId, MediaType.LIVE) }
-                .collectLatest { matches = it.epgMatchResolver }
+                .collectLatest {
+                    val resolver = it.epgMatchResolver
+                    prepared(resolver, icons.isNotEmpty())
+                    matches = resolver
+                }
         }
+    }
+
+    /** Logos ask the matches while they are drawn, so what they look in is made before they can. */
+    private suspend fun prepared(resolver: EpgMatchResolver, inUse: Boolean) {
+        if (inUse) withContext(Dispatchers.Default) { resolver.prepare() }
     }
 
     /**

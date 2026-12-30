@@ -5,10 +5,15 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.RawQuery
+import androidx.room.RoomRawQuery
 import androidx.room.Transaction
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 import tv.own.owntv.core.catalog.withProviderCatalogMetadata
+import tv.own.owntv.core.content.ListedMovie
+import tv.own.owntv.core.content.MergedPagingSource
+import tv.own.owntv.core.content.MergedSort
 import tv.own.owntv.core.content.pagedInPlaylistOrder
 import tv.own.owntv.core.database.entity.ContentHashProjection
 import tv.own.owntv.core.database.entity.MovieEntity
@@ -141,8 +146,8 @@ interface MovieDao {
     @Query("SELECT * FROM movies WHERE categoryId = :categoryId ORDER BY nameKey ASC, name ASC")
     fun pagingByCategoryAlpha(categoryId: Long): PagingSource<Int, MovieEntity>
 
-    @Query("SELECT * FROM movies WHERE sourceId IN (:sourceIds) ORDER BY nameKey ASC, name ASC")
-    fun pagingAll(sourceIds: List<Long>): PagingSource<Int, MovieEntity>
+    /** By name. This and the lists by rating and date: see [MergedPagingSource]. */
+    fun pagingAll(sourceIds: List<Long>): PagingSource<Int, MovieEntity> = merged(sourceIds, MergedSort.NAME)
 
     /** Playlist by playlist in the order of [sourceIds], each in its provider's own order. */
     fun pagingAllOriginal(sourceIds: List<Long>): PagingSource<Int, MovieEntity> =
@@ -152,17 +157,28 @@ interface MovieDao {
     fun pagingAllBySource(sourceIds: List<Long>): PagingSource<Int, MovieEntity>
 
     // Highest provider rating first; unrated (NULL) sink to the bottom (SQLite sorts NULL last in DESC).
-    // Index-served by (sourceId, rating, name) / (categoryId, rating, name) — see MIGRATION_10_11.
-    @Query("SELECT * FROM movies WHERE sourceId IN (:sourceIds) ORDER BY rating DESC, name ASC")
-    fun pagingAllRating(sourceIds: List<Long>): PagingSource<Int, MovieEntity>
+    fun pagingAllRating(sourceIds: List<Long>): PagingSource<Int, MovieEntity> = merged(sourceIds, MergedSort.RATING)
 
+    // Index-served by (categoryId, rating, name) — see MIGRATION_10_11.
     @Query("SELECT * FROM movies WHERE categoryId = :categoryId ORDER BY rating DESC, name ASC")
     fun pagingByCategoryRating(categoryId: Long): PagingSource<Int, MovieEntity>
 
     // Date added / last modification (newest first). NULLs sort lowest in SQLite, so unknown
     // dates land last and fall through to sortOrder DESC (reverse playlist order).
-    @Query("SELECT * FROM movies WHERE sourceId IN (:sourceIds) ORDER BY addedAt DESC, sortOrder DESC, id DESC")
-    fun pagingAllDateAdded(sourceIds: List<Long>): PagingSource<Int, MovieEntity>
+    fun pagingAllDateAdded(sourceIds: List<Long>): PagingSource<Int, MovieEntity> = merged(sourceIds, MergedSort.DATE_ADDED)
+
+    private fun merged(sourceIds: List<Long>, sort: MergedSort): PagingSource<Int, MovieEntity> =
+        MergedPagingSource("movies", sort, sourceIds, changes(), ::listed, ::countAllOnce)
+
+    @RawQuery
+    suspend fun listed(query: RoomRawQuery): List<ListedMovie>
+
+    /** Never has a row: it only tells that the table changed. */
+    @Query("SELECT id, NULL AS position FROM movies WHERE 0")
+    fun changes(): PagingSource<Int, PlacedItem>
+
+    @Query("SELECT COUNT(*) FROM movies WHERE sourceId IN (:sourceIds)")
+    suspend fun countAllOnce(sourceIds: List<Long>): Int
 
     @Query("SELECT * FROM movies WHERE categoryId = :categoryId ORDER BY addedAt DESC, sortOrder DESC, id DESC")
     fun pagingByCategoryDateAdded(categoryId: Long): PagingSource<Int, MovieEntity>
@@ -222,20 +238,22 @@ interface MovieDao {
     @Query("SELECT COUNT(*) FROM movies WHERE categoryId = :categoryId")
     fun countByCategory(categoryId: Long): Flow<Int>
 
-    /** [countByCategory] for every category of [sourceIds] at once — the counts beside each Movies category. */
+    /** [countByCategory] for every category of [sourceIds] at once — the counts beside each Movies category.
+     *  Asked by category, an index on categoryId answers it; asked by playlist, every row is looked up. */
     @Query(
         "SELECT categoryId, COUNT(*) AS itemCount FROM movies " +
-            "WHERE sourceId IN (:sourceIds) AND categoryId IS NOT NULL GROUP BY categoryId",
+            "WHERE categoryId IN (SELECT id FROM categories WHERE sourceId IN (:sourceIds) AND mediaType = 'MOVIE') GROUP BY categoryId",
     )
     fun observeCountsByCategory(sourceIds: List<Long>): Flow<List<CategoryItemCount>>
 
     @Query("SELECT COUNT(*) FROM movies WHERE sourceId IN (:sourceIds)")
     fun countAll(sourceIds: List<Long>): Flow<Int>
 
-    /** "All Movies" count with hidden categories excluded (matches the filtered ALL list). */
+    /** "All Movies" count with hidden categories excluded (matches the filtered ALL list).
+     *  All of them less the hidden ones, so both halves come from an index alone. */
     @Query(
-        "SELECT COUNT(*) FROM movies WHERE sourceId IN (:sourceIds) " +
-            "AND (categoryId IS NULL OR categoryId NOT IN (:excludedCategoryIds))",
+        "SELECT (SELECT COUNT(*) FROM movies WHERE sourceId IN (:sourceIds)) - (SELECT COUNT(*) FROM movies WHERE categoryId IN " +
+            "(SELECT id FROM categories WHERE id IN (:excludedCategoryIds) AND sourceId IN (:sourceIds)))",
     )
     fun countAllExcluding(sourceIds: List<Long>, excludedCategoryIds: List<Long>): Flow<Int>
 

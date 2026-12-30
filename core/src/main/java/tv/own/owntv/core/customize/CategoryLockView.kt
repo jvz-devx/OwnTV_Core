@@ -39,8 +39,12 @@ class CategoryLockView(
         item: ItemCategory,
         anySession: Boolean,
         raw: suspend (MediaType) -> SectionCustomizations,
-    ): Boolean = item.isSealed({ anySealed(profileId, anySession, raw) }) { categoryId ->
-        sealsCategory(profileId, categoryId, anySession, raw)
+    ): Boolean {
+        // Asked before each tune. Without the PIN no lock counts, and then nothing else has to be read.
+        if (!hasPin(profileId).first()) return false
+        return item.isSealed({ anySealed(profileId, anySession, raw) }) { categoryId ->
+            sealsCategory(profileId, categoryId, anySession, raw)
+        }
     }
 
     private suspend fun sealsCategory(
@@ -52,7 +56,7 @@ class CategoryLockView(
         // A category row a re-sync removed after the item was read is as unknown as a gone item.
         val category = categoryDao.getById(categoryId) ?: return anySealed(profileId, anySession, raw)
         val locked = raw(category.mediaType).lockedCategories
-        if (locked.isEmpty() || !hasPin(profileId).first()) return false
+        if (locked.isEmpty()) return false
         val key = CustomizeKeys.category(category)
         return key in locked && (anySession || !session.isUnlocked(profileId, category.mediaType, key))
     }
@@ -62,17 +66,17 @@ class CategoryLockView(
         profileId: Long,
         anySession: Boolean,
         raw: suspend (MediaType) -> SectionCustomizations,
-    ): Boolean {
-        val sealed = LOCKABLE_SECTIONS.any { type ->
-            raw(type).lockedCategories.any { key -> anySession || !session.isUnlocked(profileId, type, key) }
-        }
-        return sealed && hasPin(profileId).first()
+    ): Boolean = LOCKABLE_SECTIONS.any { type ->
+        raw(type).lockedCategories.any { key -> anySession || !session.isUnlocked(profileId, type, key) }
     }
 
     /** Whether a lock can seal anything on [profileId]: it has the PIN and a locked category in some section. */
     fun hasLocks(profileId: Long, raw: (MediaType) -> Flow<SectionCustomizations>): Flow<Boolean> =
-        combine(LOCKABLE_SECTIONS.map { type -> raw(type).map { it.lockedCategories.isNotEmpty() } }) { it.any { locked -> locked } }
-            .combine(hasPin(profileId)) { locked, pin -> locked && pin }
+        hasPin(profileId).distinctUntilChanged()
+            .flatMapLatest { pin ->
+                if (!pin) flowOf(false)
+                else combine(LOCKABLE_SECTIONS.map { type -> raw(type).map { it.lockedCategories.isNotEmpty() } }) { it.any { locked -> locked } }
+            }
             .distinctUntilChanged()
 
     private fun hasPin(profileId: Long): Flow<Boolean> = settings.customizePin(profileId).map { it != null }
