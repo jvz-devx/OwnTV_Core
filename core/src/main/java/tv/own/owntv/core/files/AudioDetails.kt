@@ -19,7 +19,9 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
@@ -43,14 +45,14 @@ object AudioDetails {
     private val userAgent: String
         get() = "OwnTV/${tv.own.owntv.core.CoreBuildInfo.versionName.ifBlank { "1.0" }} (https://owntv.me/)"
     private val releases = LruCache<Pair<String, String>, List<String>>(32)
-    private val images = LruCache<Pair<String, String>, Bitmap>(8)
     private val lyrics = LruCache<LyricsKey, AudioLyrics>(32)
-    private val local = LruCache<TagsKey, AudioTags>(12)
+    private val kept = KeptAudioTags()
+
+    /** A page of music asks for all its files at once; more than two at a time only fight over the disk. */
+    private val opening = Semaphore(2)
     private val lyricGate = RequestGate(700)
     private val musicGate = RequestGate(1_000)
     private val coverGate = RequestGate(1_000)
-
-    private data class TagsKey(val file: LocalFile, val coverPx: Int)
 
     /**
      * The tags of [file]. Its cover is halved until the longest side fits in [coverPx], so it can come
@@ -59,9 +61,11 @@ object AudioDetails {
     suspend fun tags(context: Context, file: LocalFile, coverPx: Int = COVER_PX): AudioTags = withContext(Dispatchers.IO) {
         // A server file is not opened just to show a row: that is a network read per tile.
         if (file.remote) return@withContext AudioTags(null, null, null, file.durationMs, null)
-        val key = TagsKey(file, coverPx)
-        local.get(key)?.let { return@withContext it }
-        val tags = runCatching {
+        kept.get(file, coverPx) ?: opening.withPermit { kept.get(file, coverPx) ?: open(context, file, coverPx) }
+    }
+
+    private fun open(context: Context, file: LocalFile, coverPx: Int): AudioTags =
+        runCatching {
             val reader = MediaMetadataRetriever()
             try {
                 if (file.location.startsWith('/')) reader.setDataSource(file.location)
@@ -77,16 +81,12 @@ object AudioDetails {
             } finally {
                 reader.release()
             }
-        }.getOrElse { AudioTags(null, null, null, null, null) }
-        local.put(key, tags)
-        tags
-    }
+        }.onSuccess { kept.put(file, coverPx, it) }
+            // Not kept: a drive that is just being plugged in reads fine a moment later.
+            .getOrElse { AudioTags(null, null, null, null, null) }
 
     /** Lets go of the covers kept in memory. They are never recycled: a page may still be drawing one. */
-    fun trim() {
-        local.evictAll()
-        images.evictAll()
-    }
+    fun trim() = kept.dropCovers()
 
     /** [http] is the app's shared client, so online lookups follow the user's proxy and DNS. */
     suspend fun artwork(context: Context, tags: AudioTags, sidecar: String?, online: Boolean, http: OkHttpClient): Bitmap? =
@@ -159,7 +159,7 @@ object AudioDetails {
         val artist = tags.artist ?: return null
         val album = tags.album ?: return null
         val key = artist to album
-        images.get(key)?.let { return it }
+        kept.albumCover(artist, album)?.let { return it }
 
         val ids = releases.get(key) ?: run {
             val url = "https://musicbrainz.org/ws/2/release".toHttpUrl().newBuilder()
@@ -177,7 +177,7 @@ object AudioDetails {
         for (id in ids) {
             val result = coverGate.call(http, "https://coverartarchive.org/release/$id/front-500", MAX_IMAGE)?.let { image(it) }
             if (result != null) {
-                images.put(key, result)
+                kept.putAlbumCover(artist, album, result)
                 return result
             }
         }
