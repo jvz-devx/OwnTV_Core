@@ -677,7 +677,7 @@ open class StalkerClient(okHttpClient: OkHttpClient) {
     }
 
     private fun parseYear(raw: String?): Int? {
-        val m = raw?.let { Regex("\\d{4}").find(it) } ?: return null
+        val m = raw?.let { YEAR.find(it) } ?: return null
         return m.value.toIntOrNull()?.takeIf { it in 1900..2100 }
     }
 
@@ -694,7 +694,7 @@ open class StalkerClient(okHttpClient: OkHttpClient) {
         v.toLongOrNull()?.let { n ->
             return n.takeIf { it > 0 }?.let { if (it < 10_000_000_000L) it * 1000L else it }
         }
-        val m = Regex("(\\d{4})-(\\d{2})-(\\d{2})(?:[ T](\\d{2}):(\\d{2})(?::(\\d{2}))?)?").find(v) ?: return null
+        val m = DATE_TIME.find(v) ?: return null
         val (y, mo, d, h, mi, sec) = m.destructured
         return runCatching {
             java.util.GregorianCalendar(
@@ -776,7 +776,7 @@ open class StalkerClient(okHttpClient: OkHttpClient) {
 
     /** Mask token-ish query params so the resolved URL can be logged for debugging without leaking creds. */
     private fun redactForLog(s: String): String =
-        s.replace(Regex("(?i)(token|password|pass)=[^&]*"), "$1=***")
+        s.replace(SECRET_PARAMETER, "$1=***")
 
     private fun readChannelPage(reader: JsonReader): Page<Channel> {
         var total = 0
@@ -1003,8 +1003,14 @@ open class StalkerClient(okHttpClient: OkHttpClient) {
             // and — listed first — merged into Season 1.
             if (name != null && SPECIALS.containsMatchIn(name)) return 0
             // Else a trailing number in the name ("Season 2", "S02").
-            return name?.let { Regex("(\\d+)\\s*$").find(it.trim())?.value?.toIntOrNull() }
+            return name?.let { TRAILING_NUMBER.find(it.trim())?.value?.toIntOrNull() }
         }
+
+        private val YEAR = Regex("\\d{4}")
+        private val DATE_TIME = Regex("(\\d{4})-(\\d{2})-(\\d{2})(?:[ T](\\d{2}):(\\d{2})(?::(\\d{2}))?)?")
+        private val SECRET_PARAMETER = Regex("(?i)(token|password|pass)=[^&]*")
+        private val TRAILING_NUMBER = Regex("(\\d+)\\s*$")
+        private val MAC_SEPARATORS = Regex("[:\\-. ]")
 
         /** "Specials", "Special", "Season 0 - Specials": the provider's season 0. */
         private val SPECIALS = Regex("""\bspecials?\b""", RegexOption.IGNORE_CASE)
@@ -1195,7 +1201,7 @@ open class StalkerClient(okHttpClient: OkHttpClient) {
          * is enforced, which still catches typos and truncated pastes.
          */
         fun canonicalizeMac(raw: String): String? {
-            val body = raw.trim().replace(Regex("[:\\-. ]"), "")
+            val body = raw.trim().replace(MAC_SEPARATORS, "")
             if (body.length != 12 || !body.all { it.isDigit() || it.lowercaseChar() in 'a'..'z' }) return null
             return body.uppercase().chunked(2).joinToString(":")
         }

@@ -104,4 +104,12 @@ class SportOnChannelsTest {
         assertNull(SportOnChannels.sportOf("Grand Designs", null))
         assertNull(SportOnChannels.sportOf("Super Size Me", "Documentary"))
     }
+
+    @Test fun `a common word needs a second one or a sports category`() {
+        assertNull(SportOnChannels.sportOf("Super, super!", null))
+        assertEquals(GuideSport.FOOTBALL, SportOnChannels.sportOf("Premier League", null))
+        assertEquals(GuideSport.FOOTBALL, SportOnChannels.sportOf("Super Sunday", "Sports"))
+        assertEquals("the phrase goes before the word", GuideSport.AMERICAN_FOOTBALL, SportOnChannels.sportOf("American Football", "Football"))
+        assertEquals("half of it in the category", GuideSport.WINTER, SportOnChannels.sportOf("Jumping, Oslo", "Ski"))
+    }
 }

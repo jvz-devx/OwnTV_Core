@@ -49,11 +49,16 @@ class SportOnChannels(private val data: WatchData, private val now: () -> Long =
     private suspend fun readNow(matches: List<Match>): Map<GuideSport, List<GuideSportItem>> {
         val t = now()
         val keys = matches.map { WatchMatcher.Keys(it) }
+        // A guide files thousands of programmes under a few dozen categories.
+        val categories = HashMap<String, Words>()
         val candidates = data.programmes(t - LOOKBACK_MS, t + SOON_MS, minStop = t).mapNotNull { p ->
-            val tokens = TeamNames.tokens(p.title).toSet()
-            val words = CompetitionNames.words(p.title)
-            if (keys.any { WatchMatcher.hit(it, tokens, words) == WatchMatcher.Hit.CONFIRMED }) return@mapNotNull null
-            val sport = sportOf(p.title, p.categories)
+            val title = Words(p.title)
+            if (keys.isNotEmpty()) {
+                val tokens = title.tokens.toSet()
+                val words = CompetitionNames.words(p.title)
+                if (keys.any { WatchMatcher.hit(it, tokens, words) == WatchMatcher.Hit.CONFIRMED }) return@mapNotNull null
+            }
+            val sport = sportOf(title, p.categories?.let { categories.getOrPut(it) { Words(it) } })
             when {
                 sport != null -> Triple(p, sport, false)
                 isFixture(p.title) -> Triple(p, GuideSport.OTHER, true)
@@ -126,6 +131,20 @@ class SportOnChannels(private val data: WatchData, private val now: () -> Long =
         // A sport-word that alone is too common in other programmes' titles ("Grand Designs", "Super Size").
         private val WEAK = setOf("grand", "prix", "super", "lig", "liga", "serie", "premier", "league", "europa", "champions", "formula", "basket", "del", "odi", "ski")
 
+        /** For each word above: the sports it stands for, as bits in the order of [WORDS]. */
+        private val STRONG_SPORTS = sportsByWord { it !in WEAK }
+        private val WEAK_SPORTS = sportsByWord { it in WEAK }
+
+        private fun sportsByWord(wanted: (String) -> Boolean): Map<String, Int> = buildMap {
+            WORDS.forEachIndexed { i, (_, words) -> words.filter(wanted).forEach { put(it, getOrDefault(it, 0) or (1 shl i)) } }
+        }
+
+        /** A phrase of [PHRASES] in its words, under the first of them; [rank] is the place of its sport there. */
+        private class Phrase(val rank: Int, val words: List<String>)
+        private val PHRASES_BY_FIRST: Map<String, List<Phrase>> = PHRASES
+            .flatMapIndexed { rank, (_, phrases) -> phrases.map { Phrase(rank, it.split(' ')) } }
+            .groupBy { it.words.first() }
+
         private val NON_WORD = Regex("[^\\p{L}\\p{N}]+")
         private val FIXTURE =Regex("\\S\\s+(?:[-–—:]|v|vs\\.?|gegen|contre|x)\\s+\\S", RegexOption.IGNORE_CASE)
         private val SPORTS_CHANNEL = Regex(
@@ -133,23 +152,48 @@ class SportOnChannels(private val data: WatchData, private val now: () -> Long =
             RegexOption.IGNORE_CASE,
         )
 
+        /** A text in both spellings: folded ("americain"), and raw with its digits ("formula 1"). */
+        private class Words(text: String) {
+            val tokens: List<String> = TeamNames.tokens(text)
+            val raw: List<String> = text.lowercase().split(NON_WORD).filter { it.isNotEmpty() }
+        }
+
         /** The sport a programme is, from its categories and title; null when neither names one. */
-        fun sportOf(title: String, categories: String?): GuideSport? {
-            val text = listOfNotNull(categories, title).joinToString(" ")
-            val raw = text.lowercase().split(NON_WORD).filter { it.isNotEmpty() }
-            // Both spellings: folded ("americain") and raw with its digits ("formula 1").
-            val phrases = " ${TeamNames.tokens(text).joinToString(" ")} | ${raw.joinToString(" ")} "
-            PHRASES.firstOrNull { (_, ps) -> ps.any { " $it " in phrases } }?.let { return it.first }
-            val tokens = TeamNames.tokens(text).toSet() + raw
-            val catTokens = categories?.let { TeamNames.tokens(it).toSet() }.orEmpty()
-            for ((sport, words) in WORDS) {
-                val strong = words - WEAK
-                if (tokens.any { it in strong }) return sport
-                // A weak word counts when a sports category backs it ("Super Lig" under "Sport").
-                if (catTokens.any { it in SPORT_CATEGORY } && tokens.any { it in words }) return sport
-                if (tokens.any { it in words } && words.count { it in tokens } >= 2) return sport
+        fun sportOf(title: String, categories: String?): GuideSport? = sportOf(Words(title), categories?.let(::Words))
+
+        private fun sportOf(title: Words, categories: Words?): GuideSport? {
+            val tokens = if (categories == null) title.tokens else categories.tokens + title.tokens
+            val raw = if (categories == null) title.raw else categories.raw + title.raw
+            val phrase = minOf(firstPhrase(tokens), firstPhrase(raw))
+            if (phrase < PHRASES.size) return PHRASES[phrase].first
+
+            var sports = 0
+            var weak = 0
+            val seen = HashSet<String>()
+            for (words in arrayOf(tokens, raw)) for (word in words) {
+                sports = sports or (STRONG_SPORTS[word] ?: 0)
+                val of = WEAK_SPORTS[word] ?: continue
+                // Two different weak words of one sport are as good as a strong one ("Premier League").
+                if (seen.add(word)) {
+                    sports = sports or (weak and of)
+                    weak = weak or of
+                }
             }
-            return null
+            // One weak word counts when a sports category backs it ("Super Lig" under "Sport").
+            if (weak != 0 && categories != null && categories.tokens.any { it in SPORT_CATEGORY }) sports = sports or weak
+            return if (sports == 0) null else WORDS[sports.countTrailingZeroBits()].first
+        }
+
+        /** The place in [PHRASES] of the first sport with a phrase in [words]; past its end when there is none. */
+        private fun firstPhrase(words: List<String>): Int {
+            var first = PHRASES.size
+            for (i in words.indices) {
+                for (phrase in PHRASES_BY_FIRST[words[i]] ?: continue) {
+                    val end = i + phrase.words.size
+                    if (phrase.rank < first && end <= words.size && words.subList(i, end) == phrase.words) first = phrase.rank
+                }
+            }
+            return first
         }
 
         fun isFixture(title: String): Boolean = FIXTURE.containsMatchIn(title)
