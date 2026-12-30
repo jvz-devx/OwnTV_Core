@@ -7,6 +7,7 @@ import androidx.media3.test.utils.robolectric.ShadowMediaCodecConfig
 import com.sun.net.httpserver.HttpServer
 import okhttp3.OkHttpClient
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -63,11 +64,23 @@ class FilmPauseTest {
         assertFalse("the next one starts it", engine.isPaused)
     }
 
+    @Test
+    fun quickStepsAddUpWhileItLoads() {
+        repeat(20) { engine.seekBy(10_000) }
+        assertEquals(200_000L, Silent.position)
+        engine.seekTo(5_000)
+        assertEquals("a chosen point ends the steps", 5_000L, Silent.position)
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(1))
+        engine.emitPositionDuration()
+        assertEquals(5_000L, Silent.position)
+    }
+
     private object Silent : ExoSubtitleEngine.Callbacks {
+        var position = 0L
         override fun onPlayingChanged(playing: Boolean) = Unit
         override fun onBuffering(buffering: Boolean) = Unit
         override fun onVideoSize(width: Int, height: Int, pixelRatio: Float) = Unit
-        override fun onPositionDuration(positionMs: Long, durationMs: Long, bufferedMs: Long) = Unit
+        override fun onPositionDuration(positionMs: Long, durationMs: Long, bufferedMs: Long) { position = positionMs }
         override fun onFirstFrame() = Unit
         override fun onCues(cues: List<Cue>) = Unit
         override fun onAudioTracks(tracks: List<TrackOption>) = Unit

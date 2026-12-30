@@ -115,6 +115,18 @@ class ExoSubtitleEngine(
     )
     private var shiftJob: kotlinx.coroutines.Job? = null
 
+    /** Snaps to the nearest keyframe, as mpv's relative seeks do: an exact seek decodes from the previous
+     *  keyframe up to the target, a multi-second freeze per press on 4K HEVC. Put back to EXACT straight
+     *  after — the player applies both in order — so a resume, a chosen point or the passthrough re-prime
+     *  (which must not jump) never inherits the snap. */
+    private val steps = SeekSteps(shiftScope) { to ->
+        player?.run {
+            setSeekParameters(SeekParameters.CLOSEST_SYNC)
+            seekTo(to)
+            setSeekParameters(SeekParameters.EXACT)
+        }
+    }
+
     private fun shiftKey(path: String, offsetMs: Int) = "$path|$offsetMs"
     // Engine-fallback playback (mpv terminally failed this VOD): no arbitrary subtitle; a configured
     // preferred language is still honoured. Errors remain engine-worded.
@@ -267,8 +279,10 @@ class ExoSubtitleEngine(
 
         override fun onPlaybackStateChanged(playbackState: Int) {
             callbacks.onBuffering(playbackState == Player.STATE_BUFFERING)
+            val sentOn = (playbackState == Player.STATE_READY || playbackState == Player.STATE_ENDED) && steps.arrived()
             if (playbackState == Player.STATE_READY) emitPositionDuration()
-            if (playbackState == Player.STATE_ENDED) callbacks.onEnded()
+            // A step back that came in while it was on its way to the end still counts.
+            if (playbackState == Player.STATE_ENDED && !sentOn) callbacks.onEnded()
         }
 
         override fun onVideoSizeChanged(videoSize: VideoSize) {
@@ -407,6 +421,7 @@ class ExoSubtitleEngine(
         throughputTracker.resetPassive()
         itemStartPosMs = positionMs.coerceAtLeast(0)
         seekedThisItem = false
+        steps.clear()
         audioWatchdog.reset()
         noVideoWatchdog.disarm()
         // Nothing to wait for while Audio Mode is on — the video track is deselected on purpose — or with no
@@ -580,7 +595,8 @@ class ExoSubtitleEngine(
     }
 
     private fun reprepareKeepingPosition(p: ExoPlayer, url: String) {
-        val pos = p.currentPosition.coerceAtLeast(0)
+        val pos = positionToShow(p)
+        steps.clear()
         val wasPlaying = p.playWhenReady
         p.setMediaItem(buildMediaItem(url), pos)
         p.prepare()
@@ -872,19 +888,15 @@ class ExoSubtitleEngine(
 
     fun seekTo(positionMs: Long) {
         seekedThisItem = true
+        steps.clear()
         player?.seekTo(positionMs.coerceAtLeast(0)); emitPositionDuration()
     }
 
-    /** A D-pad step. Snaps to the nearest keyframe, as mpv's relative seeks do: an exact seek decodes
-     *  from the previous keyframe up to the target, a multi-second freeze per press on 4K HEVC. Put
-     *  back to EXACT straight after — the player applies both in order — so a resume, a chosen point or
-     *  the passthrough re-prime (which must not jump) never inherits the snap. */
+    /** A D-pad step; quick ones are added up ([SeekSteps]). */
     fun seekBy(deltaMs: Long) {
         val p = player ?: return
         seekedThisItem = true
-        p.setSeekParameters(SeekParameters.CLOSEST_SYNC)
-        p.seekTo((p.currentPosition + deltaMs).coerceAtLeast(0))
-        p.setSeekParameters(SeekParameters.EXACT)
+        steps.step(deltaMs, p.currentPosition, p.duration) // an unknown length is negative
         emitPositionDuration()
     }
 
@@ -900,11 +912,15 @@ class ExoSubtitleEngine(
 
     private val boost = VolumeBoost { android.util.Log.i(TAG, it) }
 
+    /** Where the picture is, or where the steps of the viewer are taking it. */
+    private fun positionToShow(p: ExoPlayer): Long =
+        if (steps.target != SeekSteps.NONE) steps.target else p.currentPosition.coerceAtLeast(0)
+
     /** Called on the player's 1 s tick by [OwnTVPlayer] while active, so the HUD scrubber advances. */
     fun emitPositionDuration() {
         val p = player ?: return
         val dur = p.duration.let { if (it == C.TIME_UNSET) 0L else it }
-        callbacks.onPositionDuration(p.currentPosition.coerceAtLeast(0), dur.coerceAtLeast(0), p.bufferedPosition.coerceAtLeast(0))
+        callbacks.onPositionDuration(positionToShow(p), dur.coerceAtLeast(0), p.bufferedPosition.coerceAtLeast(0))
         // The audio-output safety net rides the tick that is already running. On a hit the whole session
         // latches to stereo and the owner restarts this item — the sink's capabilities are decided at
         // construction, so nothing short of a rebuild can undo a bad choice.
@@ -1308,6 +1324,7 @@ class ExoSubtitleEngine(
         surface = null
         noVideoWatchdog.disarm()
         callbacks.onCues(emptyList())
+        steps.clear()
         boost.release() // the effect is bound to this player's audio session
         player?.let { p ->
             p.removeListener(listener)
