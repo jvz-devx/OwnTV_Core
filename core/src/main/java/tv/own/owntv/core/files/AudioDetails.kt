@@ -37,20 +37,30 @@ data class AudioTags(
 object AudioDetails {
     private const val MAX_IMAGE = 8 * 1024 * 1024
     private const val MAX_TEXT = 256 * 1024
+
+    /** The longest side of a cover unless the caller asks for another size. */
+    const val COVER_PX = 720
     private val userAgent: String
         get() = "OwnTV/${tv.own.owntv.core.CoreBuildInfo.versionName.ifBlank { "1.0" }} (https://owntv.me/)"
     private val releases = LruCache<Pair<String, String>, List<String>>(32)
     private val images = LruCache<Pair<String, String>, Bitmap>(8)
     private val lyrics = LruCache<LyricsKey, AudioLyrics>(32)
-    private val local = LruCache<LocalFile, AudioTags>(12)
+    private val local = LruCache<TagsKey, AudioTags>(12)
     private val lyricGate = RequestGate(700)
     private val musicGate = RequestGate(1_000)
     private val coverGate = RequestGate(1_000)
 
-    suspend fun tags(context: Context, file: LocalFile): AudioTags = withContext(Dispatchers.IO) {
+    private data class TagsKey(val file: LocalFile, val coverPx: Int)
+
+    /**
+     * The tags of [file]. Its cover is halved until the longest side fits in [coverPx], so it can come
+     * out at half that size; 0 reads no cover.
+     */
+    suspend fun tags(context: Context, file: LocalFile, coverPx: Int = COVER_PX): AudioTags = withContext(Dispatchers.IO) {
         // A server file is not opened just to show a row: that is a network read per tile.
         if (file.remote) return@withContext AudioTags(null, null, null, file.durationMs, null)
-        local.get(file)?.let { return@withContext it }
+        val key = TagsKey(file, coverPx)
+        local.get(key)?.let { return@withContext it }
         val tags = runCatching {
             val reader = MediaMetadataRetriever()
             try {
@@ -61,20 +71,27 @@ object AudioDetails {
                     reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)?.takeIf(String::isNotBlank),
                     reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)?.takeIf(String::isNotBlank),
                     reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull(),
-                    reader.embeddedPicture?.takeIf { it.size <= MAX_IMAGE }?.let(::image),
+                    if (coverPx <= 0) null
+                    else reader.embeddedPicture?.takeIf { it.size <= MAX_IMAGE }?.let { image(it, coverPx) },
                 )
             } finally {
                 reader.release()
             }
         }.getOrElse { AudioTags(null, null, null, null, null) }
-        local.put(file, tags)
+        local.put(key, tags)
         tags
+    }
+
+    /** Lets go of the covers kept in memory. They are never recycled: a page may still be drawing one. */
+    fun trim() {
+        local.evictAll()
+        images.evictAll()
     }
 
     /** [http] is the app's shared client, so online lookups follow the user's proxy and DNS. */
     suspend fun artwork(context: Context, tags: AudioTags, sidecar: String?, online: Boolean, http: OkHttpClient): Bitmap? =
         withContext(Dispatchers.IO) {
-            tags.artwork ?: sidecar?.let { read(context, it, MAX_IMAGE)?.let(::image) }
+            tags.artwork ?: sidecar?.let { read(context, it, MAX_IMAGE)?.let { image(it) } }
                 ?: if (online) onlineCover(tags, http) else null
         }
 
@@ -158,7 +175,7 @@ object AudioDetails {
             found
         }
         for (id in ids) {
-            val result = coverGate.call(http, "https://coverartarchive.org/release/$id/front-500", MAX_IMAGE)?.let(::image)
+            val result = coverGate.call(http, "https://coverartarchive.org/release/$id/front-500", MAX_IMAGE)?.let { image(it) }
             if (result != null) {
                 images.put(key, result)
                 return result
@@ -201,12 +218,12 @@ object AudioDetails {
         }
     }
 
-    private fun image(bytes: ByteArray): Bitmap? {
+    private fun image(bytes: ByteArray, maxPx: Int = COVER_PX): Bitmap? {
         val bounds = BitmapFactory.Options().also { it.inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
         val options = BitmapFactory.Options()
-        while (maxOf(bounds.outHeight, bounds.outWidth) / maxOf(options.inSampleSize, 1) > 720) {
+        while (maxOf(bounds.outHeight, bounds.outWidth) / maxOf(options.inSampleSize, 1) > maxPx) {
             options.inSampleSize = maxOf(1, options.inSampleSize) * 2
         }
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
