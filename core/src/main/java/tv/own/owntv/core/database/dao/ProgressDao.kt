@@ -163,6 +163,17 @@ interface ProgressDao {
             "WHERE p.profileId = :profileId AND p.mediaType = 'EPISODE' GROUP BY e.seriesId",
     )
     fun observeLatestEpisodeProgressPerSeries(profileId: Long): Flow<List<SeriesProgressRow>>
+
+    /** The ids of [observeMovieProgress], sorted, so a saved position gives an equal list again. */
+    @Query("SELECT itemId FROM playback_progress WHERE profileId = :profileId AND mediaType = 'MOVIE' ORDER BY itemId")
+    fun observeMovieProgressIds(profileId: Long): Flow<List<Long>>
+
+    /** The series ids of [observeLatestEpisodeProgressPerSeries], sorted and each once. */
+    @Query(
+        "SELECT DISTINCT e.seriesId FROM playback_progress p JOIN episodes e ON e.id = p.itemId " +
+            "WHERE p.profileId = :profileId AND p.mediaType = 'EPISODE' ORDER BY e.seriesId",
+    )
+    fun observeStartedSeriesIds(profileId: Long): Flow<List<Long>>
 }
 
 /** One row of [ProgressDao.observeLatestEpisodeProgressPerSeries]. */

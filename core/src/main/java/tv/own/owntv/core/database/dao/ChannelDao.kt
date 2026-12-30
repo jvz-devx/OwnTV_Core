@@ -396,6 +396,14 @@ interface ChannelDao {
     @Query("SELECT EXISTS(SELECT 1 FROM channels WHERE categoryId IS NULL AND sourceId IN (:sourceIds))")
     fun observeHasUncategorised(sourceIds: List<Long>): Flow<Boolean>
 
+    /** Whether the folder [categoryId] holds a channel at all, hidden and moved ones included. */
+    @Query("SELECT EXISTS(SELECT 1 FROM channels WHERE categoryId = :categoryId)")
+    suspend fun hasChannelsInCategory(categoryId: Long): Boolean
+
+    /** Whether [sourceIds] hold a channel with an archive: [observeCatchupCount] above 0, without the count. */
+    @Query("SELECT EXISTS(SELECT 1 FROM channels WHERE sourceId IN (:sourceIds) AND catchup = 1)")
+    fun hasCatchup(sourceIds: List<Long>): Flow<Boolean>
+
     @Query("SELECT COUNT(*) FROM channels WHERE sourceId = :sourceId")
     suspend fun countForSourceOnce(sourceId: Long): Int
 

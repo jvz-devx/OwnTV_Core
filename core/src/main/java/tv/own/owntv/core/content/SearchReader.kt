@@ -1,7 +1,9 @@
 package tv.own.owntv.core.content
 
 import androidx.compose.runtime.Immutable
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import tv.own.owntv.core.customize.CustomizationStore
 import tv.own.owntv.core.customize.CustomizeKeys
 import tv.own.owntv.core.customize.SectionCustomizations
@@ -52,6 +54,18 @@ data class SearchResults(
         programmes = if (SearchKind.TV_SHOWS in kinds) programmes else emptyList(),
     )
 }
+
+/**
+ * What a typed search has found so far. Each step holds everything found, not only what is new.
+ * [query] is the text it answers; while [programmesPending] the guide is still being searched, so
+ * an empty result does not mean "nothing found" yet.
+ */
+@Immutable
+data class SearchStep(
+    val query: String,
+    val results: SearchResults,
+    val programmesPending: Boolean,
+)
 
 /** The search filter's buttons, each switched on and off on its own. TV shows are guide programmes. */
 enum class SearchKind { LIVE, TV_SHOWS, MOVIES, SERIES }
@@ -150,6 +164,19 @@ class SearchReader(
             programmes = if (sources.liveSourceIds.isEmpty()) emptyList() else
                 programmes(query.trim(), sources.liveSourceIds, custLive, hiddenLiveCats),
         )
+    }
+
+    /**
+     * [search] in steps, so the catalogue can be shown before the guide has been searched. The last
+     * step has nothing pending and equals what [search] returns. For now that is the only step.
+     */
+    fun searchSteps(
+        profileId: Long,
+        sources: ActiveProfileSources,
+        query: String,
+        limit: Int = MATCH_LIMIT,
+    ): Flow<SearchStep> = flow {
+        emit(SearchStep(query, search(profileId, sources, query, limit), programmesPending = false))
     }
 
     /**

@@ -198,6 +198,10 @@ interface EpgDao {
     @Query("SELECT COUNT(*) FROM epg_programmes WHERE sourceId IN (:sourceIds)")
     suspend fun countForSources(sourceIds: List<Long>): Int
 
+    /** Whether any programme is stored for these sources: [countForSources] above 0, without the count. */
+    @Query("SELECT EXISTS(SELECT 1 FROM epg_programmes WHERE sourceId IN (:sourceIds))")
+    suspend fun hasProgrammes(sourceIds: List<Long>): Boolean
+
     /** Current/upcoming programmes for one (normalized) EPG channel id — 0 means the feed has nothing
      *  scheduled from now on, so a freshly-matched channel would show an empty guide row. */
     @Query("SELECT COUNT(*) FROM epg_programmes WHERE epgChannelId = :epgChannelId AND stopMs > :now")

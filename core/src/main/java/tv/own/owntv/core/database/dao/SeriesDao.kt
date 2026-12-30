@@ -2,6 +2,7 @@ package tv.own.owntv.core.database.dao
 
 import androidx.paging.PagingSource
 import androidx.room.Dao
+import androidx.room.Embedded
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
@@ -12,6 +13,7 @@ import tv.own.owntv.core.catalog.withProviderCatalogMetadata
 import tv.own.owntv.core.content.pagedInPlaylistOrder
 import tv.own.owntv.core.database.entity.ContentHashProjection
 import tv.own.owntv.core.database.entity.EpisodeEntity
+import tv.own.owntv.core.database.entity.PlaybackProgressEntity
 import tv.own.owntv.core.database.entity.SeasonEntity
 import tv.own.owntv.core.database.entity.SeriesEntity
 import tv.own.owntv.core.database.entity.nameKeyOf
@@ -382,6 +384,23 @@ interface SeriesDao {
     @Query("SELECT * FROM episodes WHERE seriesId = :seriesId ORDER BY seasonNumber ASC, episodeNumber ASC")
     fun episodesBySeries(seriesId: Long): Flow<List<EpisodeEntity>>
 
+    /**
+     * Per show, the episode this profile watched last with its position, the last watched show first.
+     * Of two positions saved in the same millisecond the later row wins.
+     */
+    @Query(
+        "WITH ranked AS (SELECT p.id AS progressId, e.id AS episodeId, " +
+            "ROW_NUMBER() OVER (PARTITION BY e.seriesId ORDER BY p.updatedAt DESC, p.id DESC) AS place " +
+            "FROM playback_progress p JOIN episodes e ON e.id = p.itemId " +
+            "WHERE p.profileId = :profileId AND p.mediaType = 'EPISODE') " +
+            "SELECT e.*, p.id AS progress_id, p.profileId AS progress_profileId, p.mediaType AS progress_mediaType, " +
+            "p.itemId AS progress_itemId, p.positionMs AS progress_positionMs, p.durationMs AS progress_durationMs, " +
+            "p.updatedAt AS progress_updatedAt " +
+            "FROM ranked r JOIN playback_progress p ON p.id = r.progressId JOIN episodes e ON e.id = r.episodeId " +
+            "WHERE r.place = 1 ORDER BY p.updatedAt DESC, p.id DESC",
+    )
+    suspend fun latestEpisodes(profileId: Long): List<LatestEpisode>
+
     @Query("SELECT COUNT(*) FROM episodes WHERE seriesId = :seriesId")
     suspend fun episodeCount(seriesId: Long): Int
 
@@ -439,3 +458,9 @@ interface SeriesDao {
     @Query("DELETE FROM series WHERE sourceId = :sourceId AND remoteId IS NULL")
     suspend fun deleteNullRemoteIds(sourceId: Long)
 }
+
+/** One row of [SeriesDao.latestEpisodes]. */
+data class LatestEpisode(
+    @Embedded val episode: EpisodeEntity,
+    @Embedded(prefix = "progress_") val progress: PlaybackProgressEntity,
+)
