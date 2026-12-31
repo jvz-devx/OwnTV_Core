@@ -114,7 +114,7 @@ class LocalSyncClient {
         withContext(Dispatchers.IO) {
             runCatching {
                 val prefix = DATA_URL.toByteArray(Charsets.US_ASCII)
-                // Open before connecting, which can take seconds: starting Sync mode meanwhile deletes and rewrites this file.
+                // Open before connecting, which can take seconds: what is sent stays the file as it was at the start.
                 file.inputStream().use { input ->
                     val size = input.channel.size()
                     post(url(address, port, "/backup"), credential, "text/plain", prefix.size + (size + 2) / 3 * 4) { out ->
