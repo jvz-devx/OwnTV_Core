@@ -2,6 +2,7 @@ package tv.own.owntv.core.sync
 
 import kotlinx.coroutines.runBlocking
 import tv.own.owntv.core.database.dao.PARKED_SORT_ORDER
+import tv.own.owntv.core.database.entity.ContentHashProjection
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -55,7 +56,7 @@ class UpsertStableTest {
     )
 
     private suspend fun upsert(rows: List<Row>, stored: Map<String, StoredRow>, rec: Recorder): UpsertStats =
-        SyncSupport.upsertStable(rows, StoredRows(stored), adapterFor(rec))
+        SyncSupport.upsertStable(rows, storedRows(stored), adapterFor(rec))
 
     @Test
     fun `row that only moved is repositioned, never rewritten`() = runBlocking {
@@ -174,7 +175,7 @@ class UpsertStableTest {
 
         init { stored.keys.sorted().forEach { key -> ids[key] = nextId; idToKey[nextId++] = key } }
 
-        fun snapshot(): StoredRows = StoredRows(
+        fun snapshot(): StoredRows = storedRows(
             positions.mapValues { (key, at) -> StoredRow(ids.getValue(key), key.hashCode(), at) },
         )
 
@@ -278,8 +279,14 @@ class UpsertStableTest {
             rows.chunked(1 + random.nextInt(12)).forEach { SyncSupport.upsertStable(it, snapshot, table.adapter) }
 
             val expected = provider.withIndex().associate { (i, key) -> key to i } +
-                dropped.associateWith { snapshot.byRemoteId.getValue(it).sortOrder }
+                dropped.associateWith { snapshot.sortOrderAt(snapshot.find(it)) }
             assertEquals("seed $seed", expected, table.positions)
         }
     }
 }
+
+/** A stored row as these tests write it down, and [StoredRows] as a sync loads them. */
+internal data class StoredRow(val id: Long, val contentHash: Int, val sortOrder: Int)
+
+internal fun storedRows(rows: Map<String, StoredRow>) =
+    StoredRows(rows.map { (key, row) -> ContentHashProjection(key, row.id, row.contentHash, row.sortOrder) })

@@ -16,10 +16,12 @@ class M3uTruncatedKeyRescueTest {
     /** [M3uSyncer] joins name and group with this. */
     private val sep = "\u0001"
 
-    private fun stored(vararg keys: Pair<String, Long>): Map<String, StoredRow> =
-        keys.associate { (k, id) -> k to StoredRow(id = id, contentHash = 1, sortOrder = 0) }
+    private fun stored(vararg keys: Pair<String, Long>): StoredRows =
+        storedRows(keys.associate { (k, id) -> k to StoredRow(id = id, contentHash = 1, sortOrder = 0) })
 
-    private fun rescue(stored: Map<String, StoredRow>, vararg keys: Pair<String, String>) =
+    private fun StoredRows.idOf(key: String): Long? = find(key).takeIf { it >= 0 }?.let(::idAt)
+
+    private fun rescue(stored: StoredRows, vararg keys: Pair<String, String>) =
         M3uSyncer.rescueTruncatedKeys(stored, keys.toList())
 
     /** The whole point: the truncated row's local id is reused, so favourites survive the rename. */
@@ -27,7 +29,7 @@ class M3uTruncatedKeyRescueTest {
     fun truncatedRowIsRelinkedToItsFullName() {
         val db = stored("The (1999)${sep}Movies" to 42L)
         val out = rescue(db, "Movie, The (1999)${sep}Movies" to "The (1999)${sep}Movies")
-        assertEquals(42L, out["Movie, The (1999)${sep}Movies"]?.id)
+        assertEquals(42L, out.idOf("Movie, The (1999)${sep}Movies"))
     }
 
     /** A name without a comma parses to the same key it always did — nothing to rescue, same map back. */
@@ -56,8 +58,8 @@ class M3uTruncatedKeyRescueTest {
             "Music${sep}Pop" to "Music${sep}Pop",
             "Live, Love, Music${sep}Pop" to "Music${sep}Pop",
         )
-        assertNull(out["Live, Love, Music${sep}Pop"])
-        assertEquals(5L, out["Music${sep}Pop"]?.id)
+        assertNull(out.idOf("Live, Love, Music${sep}Pop"))
+        assertEquals(5L, out.idOf("Music${sep}Pop"))
     }
 
     /** Two corrected names collapsing onto one stored truncated row — ambiguous, so neither claims it. */
@@ -69,8 +71,8 @@ class M3uTruncatedKeyRescueTest {
             "Movie, The End${sep}G" to "The End${sep}G",
             "Show, The End${sep}G" to "The End${sep}G",
         )
-        assertNull(out["Movie, The End${sep}G"])
-        assertNull(out["Show, The End${sep}G"])
+        assertNull(out.idOf("Movie, The End${sep}G"))
+        assertNull(out.idOf("Show, The End${sep}G"))
     }
 
     /** The group is part of the key: the same truncated title in another folder is a different row. */

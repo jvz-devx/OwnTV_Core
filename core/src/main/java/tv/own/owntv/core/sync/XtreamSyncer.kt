@@ -261,7 +261,7 @@ internal class XtreamSyncer(
         // under several categories, the insert keeps only the first, and without the filter the
         // "unique" count reported to the import screen counted every copy (123,602 for 118,363 films).
         // Only a re-sync prunes against it.
-        val remoteIds = HashSet<String>()
+        val remoteIds = KeyHashSet()
         var done = false
         bulkInsertHelper.withOptimizedBulkInsert(
             p.table,
