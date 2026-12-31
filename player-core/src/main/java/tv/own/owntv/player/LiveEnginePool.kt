@@ -48,6 +48,7 @@ class LiveEnginePool(private val newEngine: () -> LivePreviewEngine) {
      */
     fun engineFor(tile: Int): LivePreviewEngine = engines.getOrPut(tile) {
         newEngine().also {
+            it.isTile = true
             val audible = _audibleTile.value == tile
             it.setMuted(!audible)
             it.setMaxVideoHeight(if (audible) null else BACKGROUND_TILE_HEIGHT)

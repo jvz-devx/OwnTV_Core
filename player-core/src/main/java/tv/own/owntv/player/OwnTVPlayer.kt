@@ -839,7 +839,7 @@ class OwnTVPlayer(
             pendingUrlField = value
             refreshActive()
         }
-    private var playerBudget: PlayerBudget? = null
+    internal var playerBudget: PlayerBudget? = null
 
     // Last successfully-decoded video height (persists across loads). Used to decide recovery when a load
     // fails before any frame: a stream we know is >1080p must NOT fall back to software decode (the guard
@@ -3205,8 +3205,7 @@ class OwnTVPlayer(
     /** [audioItem]: the item about to load is audio, which may start the core before any surface exists. */
     private fun ensureInit(audioItem: Boolean = currentMetaSnapshot().isAudioItem) {
         if (initialized) return
-        val budget = PlayerBudget.of(context)
-        playerBudget = budget
+        val budget = playerBudget ?: PlayerBudget.of(context).also { playerBudget = it }
         android.util.Log.i(TAG, "PlayerBudget: $budget")
         val subtitleFontsDir = prepareSubtitleFontsDir()
         mpv = mpvFactory(context)?.apply {
@@ -3273,6 +3272,7 @@ class OwnTVPlayer(
             setOptionString("demuxer-max-back-bytes", budget.demuxerBackBytes)
             setOptionString("demuxer-readahead-secs", budget.readaheadSecs)
             setOptionString("cache-secs", budget.cacheSecs)
+            if (!budget.donatesForwardCache) setOptionString("demuxer-donate-buffer", "no")
             if (budget.lowSpec) {
                 // GL diet for TV-class GPUs (e.g. PowerVR BXE on budget 4K panels): mpv's default
                 // render path tone-maps 4K HDR in rgba16f with quality scalers — that alone drops
@@ -5153,10 +5153,19 @@ class OwnTVPlayer(
     }
 
     private fun hardReset() {
+        surfaceAttached = false
+        dropCore()
+        // Force the UI to recreate the SurfaceView, so the fresh mpv instance gets a clean decoder binding
+        // (the old MediaCodec was left dirty by the abort — a back-to-back 4K load on the same Surface
+        // would throw Realtek 0x80001000).
+        _surfaceResetToken.value++
+    }
+
+    /** Retire the core and everything that was true of it; [ensureInit] builds the next one. */
+    private fun dropCore() {
         val oldMpv = mpv
         mpv = null
         initialized = false
-        surfaceAttached = false
         mpvHasSurface = false
         mpvPictureOff = false // a new core starts with its picture on
         loadGeneration++
@@ -5167,10 +5176,6 @@ class OwnTVPlayer(
         pendingStopEndFiles.reset()
         markActiveFile(false)
         oldMpv?.let(::retireCore)
-        // Force the UI to recreate the SurfaceView, so the fresh mpv instance gets a clean decoder binding
-        // (the old MediaCodec was left dirty by the abort — a back-to-back 4K load on the same Surface
-        // would throw Realtek 0x80001000).
-        _surfaceResetToken.value++
     }
 
     /**
@@ -5251,11 +5256,28 @@ class OwnTVPlayer(
      */
     fun onTrimMemory() {
         if (!initialized) return
+        val budget = playerBudget ?: return
         cacheTrimmed = true
         mpvAsync {
-            setPropertyString("demuxer-max-bytes", PlayerBudget.TRIM_DEMUXER_BYTES)
-            setPropertyString("demuxer-max-back-bytes", "8MiB")
+            setPropertyString("demuxer-max-bytes", budget.trimDemuxerBytes)
+            setPropertyString("demuxer-max-back-bytes", budget.trimBackBytes)
         }
+    }
+
+    /**
+     * Critical memory pressure on a weak box: an mpv that plays nothing and has no surface goes away. It is
+     * built again by the next film, as after a hard reset. Never without pressure: building it takes the main
+     * thread for a moment, which is only worth it when the alternative is being killed.
+     *
+     * A queue item whose link is still being fetched has no address yet and is not idle: [dropCore] ends
+     * everything under way, so its link would arrive for nothing and the spinner would stay.
+     */
+    fun releaseIdleCore() {
+        val budget = playerBudget ?: return
+        if (!budget.box.isWeak || !initialized || hasActiveStream || exoActive || surfaceAttached) return
+        if (resolvingQueueGeneration == queueLoadGeneration) return
+        android.util.Log.i(TAG, "critical memory pressure: the idle mpv core goes")
+        dropCore()
     }
 
     @Volatile private var cacheTrimmed = false

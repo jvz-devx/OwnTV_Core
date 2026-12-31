@@ -5,9 +5,14 @@ import androidx.room.RoomDatabase
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import org.koin.android.ext.koin.androidContext
 import org.koin.dsl.module
 import tv.own.owntv.core.database.OwnTVDatabase
+import tv.own.owntv.core.database.WalLimitDriver
+import tv.own.owntv.core.database.shrinkWhenMemoryIsShort
 
 /**
  * Provides the Room database (WAL journal mode for fast concurrent reads during large imports) and
@@ -32,7 +37,7 @@ val databaseModule = module {
             //
             // Revert path, if 3.x ever misbehaves on a specific device: change this to
             // AndroidSQLiteDriver(). Nothing else in the codebase knows the difference.
-            .setDriver(BundledSQLiteDriver())
+            .setDriver(WalLimitDriver(BundledSQLiteDriver()))
             .addMigrations(*OwnTVDatabase.ALL_MIGRATIONS.map(tv.own.owntv.core.database.DatabaseUpgrade::watch).toTypedArray())
             .addCallback(object : RoomDatabase.Callback() {
                 // Self-heal index/FTS drift on every open (no-op when healthy): an interrupted bulk
@@ -97,6 +102,7 @@ val databaseModule = module {
                 }
             })
             .build()
+            .also { it.shrinkWhenMemoryIsShort(CoroutineScope(SupervisorJob() + Dispatchers.IO)) }
     }
 
     single { get<OwnTVDatabase>().profileDao() }

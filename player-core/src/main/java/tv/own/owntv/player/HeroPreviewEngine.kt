@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import tv.own.owntv.core.network.HttpClient
+import tv.own.owntv.core.player.PlayerBudget
 
 /**
  * ExoPlayer engine for the Home screen hero preview.
@@ -45,7 +46,11 @@ class HeroPreviewEngine(
 
     enum class State { IDLE, LOADING, PLAYING, ERROR }
 
-    private var player: ExoPlayer? = null
+    internal var playerBudget: PlayerBudget? = null
+    private fun budget(): PlayerBudget = playerBudget ?: PlayerBudget.of(context).also { playerBudget = it }
+
+    internal var player: ExoPlayer? = null
+        private set
     private var surface: Surface? = null
     private var hasStarted = false
 
@@ -65,6 +70,10 @@ class HeroPreviewEngine(
             _state.value = State.ERROR
         }
     }
+
+    /** On a weak box a player that has nothing to show for a while goes, with its playback thread: Home is
+     *  gone, or the focus is on a title without a video. The next preview builds another. */
+    private val idleRelease = NoFrameWatchdog { dropPlayer() }
 
     private val _state = MutableStateFlow(State.IDLE)
     val state: StateFlow<State> = _state.asStateFlow()
@@ -136,6 +145,7 @@ class HeroPreviewEngine(
             stop()
             return
         }
+        if (android.os.SystemClock.elapsedRealtime() < restsUntilMs) return // nothing plays: it was stopped then
         val headers = tv.own.owntv.core.network.StreamHeaders.decode(httpHeaders)
         // An item's own User-Agent is more specific than the source-wide one, so it wins — same rule as
         // the live and VOD engines.
@@ -143,6 +153,7 @@ class HeroPreviewEngine(
             ?: userAgent?.takeIf { it.isNotBlank() }
             ?: HttpClient.DEFAULT_USER_AGENT
         val requestHeaders = headers.filterKeys { !it.equals("User-Agent", ignoreCase = true) }
+        idleRelease.disarm()
         currentUrl = url
         val startPositionMs = seekToMs.coerceAtLeast(0L)
         hasStarted = false
@@ -187,15 +198,36 @@ class HeroPreviewEngine(
             stop()
             clearMediaItems()
         }
+        if (player != null && budget().box.isWeak) idleRelease.arm(IDLE_RELEASE_MS)
     }
 
-    fun release() {
-        noFrameWatchdog.disarm()
+    /** When the still picture alone is shown until, on the clock of [android.os.SystemClock.elapsedRealtime]. */
+    private var restsUntilMs = 0L
+
+    /** Critical memory pressure. On a weak box the preview gives way to the still picture under it: it is
+     *  decoration, and what it holds is what keeps the app alive. It stays away for [PRESSURE_REST_MS], or the
+     *  next title would build the player again in the same shortage. */
+    fun onMemoryPressure() {
+        if (!budget().box.isWeak) return
+        restsUntilMs = android.os.SystemClock.elapsedRealtime() + PRESSURE_REST_MS
+        if (player == null) return
+        stop()
+        dropPlayer()
+    }
+
+    /** The player alone; the surface belongs to the screen and may be used again. */
+    private fun dropPlayer() {
+        idleRelease.disarm()
         player?.run {
             removeListener(listener)
             release()
         }
         player = null
+    }
+
+    fun release() {
+        noFrameWatchdog.disarm()
+        dropPlayer()
         surface = null
         hasStarted = false
         currentUrl = null
@@ -211,6 +243,9 @@ class HeroPreviewEngine(
             .setDefaultRequestProperties(headers)
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(2_000, 8_000, 1_000, 2_000)
+            // Without a limit Media3 allows 125 MB for the video: 8 s of a large film is most of a small
+            // box's Java heap, for a silent picture behind the page.
+            .setTargetBufferBytes(budget().previewBytes)
             .build()
         return ExoPlayer.Builder(context)
             // Shares the decode-path config of the real engines ([ownTVRenderers]) instead of a stock
@@ -232,6 +267,9 @@ class HeroPreviewEngine(
                 // Disabling the track type outright costs no decoder, no sink, and no contention.
                 trackSelectionParameters = trackSelectionParameters.buildUpon()
                     .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
+                    // The preview is drawn smaller than the 1080 lines a weak box draws its pages in, so a
+                    // 4K variant would only cost a larger decoder. A film with one variant plays as it is.
+                    .apply { if (budget().box.isWeak) setMaxVideoSize(MAX_WIDTH, MAX_HEIGHT) }
                     .build()
                 volume = 0f
                 addListener(listener)
@@ -240,6 +278,14 @@ class HeroPreviewEngine(
 
     companion object {
         private const val TAG = "HeroPreviewEngine"
+
+        private const val MAX_WIDTH = 1920
+        private const val MAX_HEIGHT = 1080
+
+        /** Long, so moving along Home keeps the player: building one takes the main thread for a moment. */
+        internal const val IDLE_RELEASE_MS = 60_000L
+
+        internal const val PRESSURE_REST_MS = 5 * 60_000L
 
         /** No first frame within this window → give up and leave the poster showing. Armed at load;
          *  shared with [ExoSubtitleEngine]'s budget — see [NoFrameWatchdog] for the reasoning. */

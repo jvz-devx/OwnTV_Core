@@ -9,17 +9,22 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import tv.own.owntv.core.player.MemoryAlarm
+import tv.own.owntv.core.player.MemoryPressure
 
 /**
  * Every playback engine an app holds, so the app's lifecycle reaches all of them from one call
  * instead of a hand-kept list per app — the list that forgot the Multiview pool on Home, and that
  * never reached the ExoPlayer engines on memory pressure at all.
  *
- * - [onTrimMemory] is for every host: memory pressure means the same thing on a phone and a TV.
+ * - [onTrimMemory] is for every host: memory pressure means the same thing on a phone and a TV. Whatever
+ *   counts as pressure here is also raised on [MemoryAlarm], for everything outside the player.
  * - [onAppBackgrounded] / [onAppForegrounded] are the **television's** policy — an IPTV box has no
  *   background playback, so Home or the screensaver frees every stream and brings it back after. A
  *   phone plays on with the screen off by design and keeps its own, finer policy; it must not call these.
@@ -34,38 +39,49 @@ class PlaybackEngines(
     private val heroPreview: HeroPreviewEngine? = null,
 ) {
 
-    /** How hard the OS is squeezing, from an `onTrimMemory` level. */
-    enum class Pressure { NONE, LOW, CRITICAL }
-
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    /** Between [onAppForegrounded] and [onAppBackgrounded]; stays false on a phone, which calls neither. */
+    private val inFront = MutableStateFlow(false)
 
     init {
         // From Android 14 the RUNNING_* trim levels are no longer delivered, so the only pressure
-        // signal left is asking. Polled only while something plays; older Android keeps the callback.
+        // signal left is asking. Older Android keeps the callback. Asked while something plays and, on a
+        // television, while the app is in front: a sync over a page of posters runs short without a stream too.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             scope.launch {
-                combine(player.isPlaying, livePreview.isPlaying, pool.inUse) { a, b, c -> a || b || c }
+                val playing = combine(player.isPlaying, livePreview.isPlaying, pool.inUse) { a, b, c -> a || b || c }
+                combine(playing, inFront) { plays, front -> if (plays) Watch.ENGINES else if (front) Watch.APP else Watch.NOTHING }
                     .distinctUntilChanged()
-                    .collectLatest { playing -> if (playing) pollMemory() }
+                    .collectLatest { if (it != Watch.NOTHING) pollMemory(hasEngines = it == Watch.ENGINES) }
             }
         }
     }
 
-    private suspend fun pollMemory() {
+    private enum class Watch { NOTHING, APP, ENGINES }
+
+    /** Outlives each poll, so a zap in the middle of a shortage does not empty the pictures again. */
+    private val appEpisode = PressureEpisode(calmPolls = APP_CALM_POLLS)
+
+    private suspend fun pollMemory(hasEngines: Boolean) {
         val am = player.appContext.getSystemService(ActivityManager::class.java) ?: return
         val info = ActivityManager.MemoryInfo()
-        var applied = Pressure.NONE
+        val engineEpisode = PressureEpisode(calmPolls = 1)
         Log.i(TAG, "memory poll on")
         try {
             while (true) {
-                am.getMemoryInfo(info)
+                // Off the main thread: a system that is short of memory can be slow to answer.
+                withContext(Dispatchers.IO) { am.getMemoryInfo(info) }
                 val pressure = pressureOf(info.lowMemory, info.availMem, info.threshold)
-                // Once per pressure episode: act when it rises, re-arm when it is over.
-                if (pressure > applied) {
+                val isNewForApp = appEpisode.rises(pressure)
+                val isNewForEngines = hasEngines && engineEpisode.rises(pressure)
+                if (isNewForApp || isNewForEngines) {
                     Log.i(TAG, "memory pressure $pressure avail=${info.availMem shr 20}MiB threshold=${info.threshold shr 20}MiB")
-                    applyPressure(pressure)
                 }
-                applied = if (pressure == Pressure.NONE) Pressure.NONE else maxOf(applied, pressure)
+                if (isNewForEngines) pressEngines(pressure)
+                if (isNewForApp) pressApp(pressure)
+                // Every time: the preview stays away for as long as the shortage lasts, and some minutes after.
+                if (pressure == MemoryPressure.CRITICAL) heroPreview?.onMemoryPressure()
                 delay(MEMORY_POLL_MS)
             }
         } finally {
@@ -74,15 +90,28 @@ class PlaybackEngines(
     }
 
     /** Forward `Application.onTrimMemory`. Levels that only mean "the UI is hidden" are ignored. */
-    fun onTrimMemory(level: Int) = applyPressure(pressureOf(level))
+    fun onTrimMemory(level: Int) {
+        val pressure = pressureOf(level)
+        if (pressure == MemoryPressure.NONE) return
+        pressEngines(pressure)
+        pressApp(pressure)
+        if (pressure == MemoryPressure.CRITICAL) heroPreview?.onMemoryPressure()
+    }
 
-    private fun applyPressure(pressure: Pressure) {
-        if (pressure == Pressure.NONE) return
+    private fun pressEngines(pressure: MemoryPressure) {
         player.onTrimMemory()
-        if (pressure == Pressure.CRITICAL) {
+        if (pressure == MemoryPressure.CRITICAL) {
+            // Here as well as in [pressApp]: the film may have been closed after the app was told.
+            player.releaseIdleCore()
             livePreview.onMemoryPressure()
             pool.onMemoryPressure()
         }
+    }
+
+    /** What is not a stream: an mpv left over from a film, and whoever listens to [MemoryAlarm]. */
+    private fun pressApp(pressure: MemoryPressure) {
+        if (pressure == MemoryPressure.CRITICAL) player.releaseIdleCore()
+        MemoryAlarm.raise(pressure)
     }
 
     /**
@@ -94,6 +123,7 @@ class PlaybackEngines(
 
     /** Television: Home / screensaver / another app. Every engine remembers what it had and frees it. */
     fun onAppBackgrounded() {
+        inFront.value = false
         // First, so no ladder step is left to restart an engine stopped below.
         val tunerReturns = liveTuner?.onHidden() == true
         player.onAppBackgrounded()
@@ -107,6 +137,7 @@ class PlaybackEngines(
 
     /** Television: back in front. Paired with [onAppBackgrounded]; a no-op on a fresh launch. */
     fun onAppForegrounded() {
+        inFront.value = true
         player.onAppForegrounded()
         livePreview.onAppForegrounded()
         pool.onAppForegrounded()
@@ -132,10 +163,10 @@ class PlaybackEngines(
          * `MODERATE` arrive while nothing is playing (the television frees its streams on Home).
          */
         @Suppress("DEPRECATION") // the RUNNING_* levels are still the only signal on older TV builds
-        fun pressureOf(level: Int): Pressure = when (level) {
-            ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL, ComponentCallbacks2.TRIM_MEMORY_COMPLETE -> Pressure.CRITICAL
-            ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW -> Pressure.LOW
-            else -> Pressure.NONE
+        fun pressureOf(level: Int): MemoryPressure = when (level) {
+            ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL, ComponentCallbacks2.TRIM_MEMORY_COMPLETE -> MemoryPressure.CRITICAL
+            ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW -> MemoryPressure.LOW
+            else -> MemoryPressure.NONE
         }
 
         /**
@@ -143,13 +174,37 @@ class PlaybackEngines(
          * (`lowMemory`) is CRITICAL, within one more threshold of it is LOW — the same two steps the
          * trim levels gave.
          */
-        fun pressureOf(lowMemory: Boolean, availMem: Long, threshold: Long): Pressure = when {
-            lowMemory || availMem <= threshold -> Pressure.CRITICAL
-            availMem <= threshold * 2 -> Pressure.LOW
-            else -> Pressure.NONE
+        fun pressureOf(lowMemory: Boolean, availMem: Long, threshold: Long): MemoryPressure = when {
+            lowMemory || availMem <= threshold -> MemoryPressure.CRITICAL
+            availMem <= threshold * 2 -> MemoryPressure.LOW
+            else -> MemoryPressure.NONE
         }
 
         private const val MEMORY_POLL_MS = 5_000L
+
+        /**
+         * A minute without pressure before the app is told again. A box that hovers around the limit would
+         * otherwise lose its posters every few seconds, and load them all again.
+         */
+        private const val APP_CALM_POLLS = 12
         private const val TAG = "OwnTV-Memory"
+    }
+}
+
+/** One shortage of memory over many polls: worth acting on when it gets worse, and over after [calmPolls] polls without any. */
+internal class PressureEpisode(private val calmPolls: Int) {
+    private var told = MemoryPressure.NONE
+    private var calm = 0
+
+    /** True when [now] is worse than anything this episode has seen. */
+    fun rises(now: MemoryPressure): Boolean {
+        if (now == MemoryPressure.NONE) {
+            if (++calm >= calmPolls) told = MemoryPressure.NONE
+            return false
+        }
+        calm = 0
+        if (now <= told) return false
+        told = now
+        return true
     }
 }

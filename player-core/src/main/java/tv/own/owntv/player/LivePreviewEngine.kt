@@ -104,22 +104,28 @@ class LivePreviewEngine(
      *  be changed afterwards, so this is what [play] compares against to decide on a rebuild. */
     @Volatile private var builtLoadControl: LiveBuffer.LoadControlMs? = null
 
-    /** Set by [onMemoryPressure]; from then on this engine builds with the low-RAM byte target. */
+    /** Set by [onMemoryPressure]; from then on this engine builds with [PlayerBudget.livePressedBytes] at most. */
     @Volatile private var memoryPressure = false
-    /** Whether the current [player] was built with the low-RAM byte target. */
-    @Volatile private var builtLowRam = false
+    /** The byte target the current [player] was built with, before the latency setting scales it. */
+    @Volatile internal var builtLiveBytes = 0
+        private set
+
+    /** One tile of several: while it is tuned without the sound, its buffer is only a share. Set before the first tune. */
+    internal var isTile = false
 
     /**
      * The OS reported critical memory pressure. A built LoadControl cannot shrink, so the next tune
-     * rebuilds the player with the low-RAM byte target (the same check that rebuilds on a changed
+     * rebuilds the player with the smaller byte target (the same check that rebuilds on a changed
      * buffer setting); the channel playing now is left alone rather than cut. Lasts for the life of
-     * this engine — a device that hit critical pressure once is likely to again.
+     * this engine — a device that hit critical pressure once is likely to again. Only a box of 3 GB and
+     * more has a smaller target ([PlayerBudget.livePressedBytes]), so nothing is rebuilt below that.
      */
     fun onMemoryPressure() {
         if (memoryPressure) return
         memoryPressure = true
-        LiveDiagnosticsLog.event("critical memory pressure — next tune rebuilds with the low-RAM buffer")
+        LiveDiagnosticsLog.event("critical memory pressure")
     }
+
     /** The live-edge depth this tune should use: the playlist's override if it set one, else the global
      *  Live latency setting. Null either way means Balanced — engine defaults, no target offset. */
     private fun effectiveLiveBufferSecs(): Int? = liveBufferOverride?.secs ?: liveBufferSecs
@@ -164,7 +170,12 @@ class LivePreviewEngine(
     private val tunneledNow: Boolean get() = builtTunneled && player?.isTunnelingEnabled == true
     private val settingsRepo = settings
     /** Device memory budget, resolved once and reused across player rebuilds (see [build]). */
-    private var playerBudget: PlayerBudget? = null
+    internal var playerBudget: PlayerBudget? = null
+
+    private fun budget(): PlayerBudget = playerBudget ?: PlayerBudget.of(context).also { playerBudget = it }
+
+    /** What the buffer may hold on this box now, before the latency setting scales it. */
+    private fun liveBytes(): Int = budget().liveBytes(isMutedTile = isTile && muted, isPressed = memoryPressure)
     private var surface: Surface? = null
     private var muted: Boolean = true
     // Volume-0 is NOT a reliable mute. When the TV/AVR declares AC3/E-AC3/DTS support, MediaCodecAudioRenderer
@@ -1891,7 +1902,7 @@ class LivePreviewEngine(
             // differs from the last channel's, would otherwise never take effect (the "Pre-buffer
             // does nothing" report). Drop the player whenever the numbers it was built with no longer match.
             val wanted = LiveBuffer.loadControlFor(effectiveLiveBufferSecs(), effectivePrerollSecs())
-            if (player != null && (builtLoadControl != wanted || (memoryPressure && !builtLowRam) || builtTunneled != wantTunneling() ||
+            if (player != null && (builtLoadControl != wanted || builtLiveBytes != liveBytes() || builtTunneled != wantTunneling() ||
                     builtHwDecoding != hwDecodingEnabled || builtFreeFrameTiming != freeFrameTiming)) {
                 LiveDiagnosticsLog.event("player stale (load_control was=$builtLoadControl want=$wanted, hw decoding was=$builtHwDecoding want=$hwDecodingEnabled) — rebuilding player")
                 releaseDecoderForUhd() // a 4K one takes its surface with it
@@ -3709,13 +3720,12 @@ class LivePreviewEngine(
         // NARROW window — buffering deeper would only park the socket longer, and a deep buffer cannot
         // hide the cull anyway (the EOF still forces a re-prepare).
         //
-        // The byte cap does the same job for high-bitrate streams: on a ~25 Mbps UHD TS, TARGET_BUFFER_BYTES
-        // is reached at under MIN_BUFFER_MS of media, so loading resumes on every drain — effectively a
-        // continuous read. It also bounds what a 4K channel pins on the app heap.
+        // The byte cap does the same job for high-bitrate streams: on a ~25 Mbps UHD TS, the 24 MiB of a roomy
+        // box ([PlayerBudget.liveBytes]) is reached at under MIN_BUFFER_MS of media, so loading resumes on
+        // every drain — effectively a continuous read. It also bounds what a 4K channel pins on the app heap.
         //
         // The start thresholds stay tiny (1s to first play, 2s after a rebuffer): they, not the buffer
         // depth, are what tuning and preview scrolling cost.
-        val budget = playerBudget ?: PlayerBudget.of(context).also { playerBudget = it }
         //
         // Those numbers used to be hardcoded, which is why the **Live latency** setting did
         // nothing at all for raw-TS live — it only ever set a `MediaItem.LiveConfiguration` offset, and
@@ -3723,9 +3733,7 @@ class LivePreviewEngine(
         // window at every setting), and the new "Pre-buffer" drives the start thresholds.
         // Balanced + Off reproduces the previous constants exactly.
         val lc = LiveBuffer.loadControlFor(effectiveLiveBufferSecs(), effectivePrerollSecs()).also { builtLoadControl = it }
-        val lowRam = budget.lowSpec || memoryPressure
-        builtLowRam = lowRam
-        val defaultBytes = if (lowRam) LOW_RAM_TARGET_BYTES else TARGET_BUFFER_BYTES
+        val defaultBytes = liveBytes().also { builtLiveBytes = it }
         LiveDiagnosticsLog.event(
             "load_control min=${lc.minBufferMs} max=${lc.maxBufferMs} start=${lc.bufferForPlaybackMs} " +
                 "restart=${lc.bufferForPlaybackAfterRebufferMs} preroll=${effectivePrerollSecs()}s " +
@@ -3745,7 +3753,7 @@ class LivePreviewEngine(
                 lc.bufferForPlaybackMs,
                 lc.bufferForPlaybackAfterRebufferMs,
             )
-            .setTargetBufferBytes(LiveBuffer.targetBufferBytes(effectiveLiveBufferSecs(), effectivePrerollSecs(), defaultBytes, lowSpec = budget.lowSpec))
+            .setTargetBufferBytes(LiveBuffer.targetBufferBytes(effectiveLiveBufferSecs(), effectivePrerollSecs(), defaultBytes, lowSpec = budget().lowSpec))
             .build()
         // Decode-path config is shared with the other ExoPlayer engines — see [ownTVRenderers].
         // The audio sink is pinned to stereo PCM when the user asked for "Stereo only" or when the
@@ -4060,11 +4068,6 @@ class LivePreviewEngine(
         /** Stop reading at this. Only [MAX_BUFFER_MS] − [MIN_BUFFER_MS] above the resume point, so a raw-TS
          *  socket is never parked long enough for a provider to cull it. */
         private const val MAX_BUFFER_MS = 10_000
-        /** Binds below [MIN_BUFFER_MS] on a UHD stream (≈7s at 25 Mbps) → a continuous read there, and a
-         *  hard bound on what a 4K channel pins on the app heap. */
-        private const val TARGET_BUFFER_BYTES = 24 * 1024 * 1024
-        /** TV-class/low-RAM devices: still above ExoPlayer's ~13 MB video default. */
-        private const val LOW_RAM_TARGET_BYTES = 16 * 1024 * 1024
 
         /** Grace for the old MediaCodec to tear down before its replacement is built (see [rebuildDecoderAndRetry]).
          *

@@ -729,6 +729,8 @@
 1	room-schema	core/src/main/java/tv/own/owntv/core/database/BulkInsertHelper.kt	movies_fts
 1	room-schema	core/src/main/java/tv/own/owntv/core/database/BulkInsertHelper.kt	room_fts_content_sync_${it}_AFTER_INSERT
 1	room-schema	core/src/main/java/tv/own/owntv/core/database/BulkInsertHelper.kt	series_fts
+1	sql	core/src/main/java/tv/own/owntv/core/database/DatabaseMemory.kt	PRAGMA journal_size_limit=$WAL_KEPT_BYTES
+2	sql	core/src/main/java/tv/own/owntv/core/database/DatabaseMemory.kt	PRAGMA shrink_memory
 1	sql	core/src/main/java/tv/own/owntv/core/database/Migration50To51.kt	ALTER TABLE `channels` ADD COLUMN `providerName` TEXT
 1	sql	core/src/main/java/tv/own/owntv/core/database/Migration50To51.kt	ALTER TABLE `sources` ADD COLUMN `channelNameStrip` TEXT
 1	sql	core/src/main/java/tv/own/owntv/core/database/Migration50To51.kt	ALTER TABLE `sources` ADD COLUMN `cleanChannelNames` INTEGER NOT NULL DEFAULT 0
@@ -3767,17 +3769,21 @@
 1	log	core/src/main/java/tv/own/owntv/core/player/PlaybackVisibility.kt	hidden — freeing playback
 1	log	core/src/main/java/tv/own/owntv/core/player/PlaybackVisibility.kt	no audio output left
 1	log	core/src/main/java/tv/own/owntv/core/player/PlaybackVisibility.kt	visible — restoring playback
-1	technical	core/src/main/java/tv/own/owntv/core/player/PlayerBudget.kt	10
+3	technical	core/src/main/java/tv/own/owntv/core/player/PlayerBudget.kt	10
 1	technical	core/src/main/java/tv/own/owntv/core/player/PlayerBudget.kt	120
 1	technical	core/src/main/java/tv/own/owntv/core/player/PlayerBudget.kt	128MiB
-1	technical	core/src/main/java/tv/own/owntv/core/player/PlayerBudget.kt	16MiB
-1	technical	core/src/main/java/tv/own/owntv/core/player/PlayerBudget.kt	24MiB
+1	technical	core/src/main/java/tv/own/owntv/core/player/PlayerBudget.kt	12MiB
+3	technical	core/src/main/java/tv/own/owntv/core/player/PlayerBudget.kt	16MiB
+3	technical	core/src/main/java/tv/own/owntv/core/player/PlayerBudget.kt	24MiB
 1	technical	core/src/main/java/tv/own/owntv/core/player/PlayerBudget.kt	256MiB
-2	technical	core/src/main/java/tv/own/owntv/core/player/PlayerBudget.kt	30
+1	technical	core/src/main/java/tv/own/owntv/core/player/PlayerBudget.kt	2MiB
+4	technical	core/src/main/java/tv/own/owntv/core/player/PlayerBudget.kt	30
 1	technical	core/src/main/java/tv/own/owntv/core/player/PlayerBudget.kt	32MiB
 1	technical	core/src/main/java/tv/own/owntv/core/player/PlayerBudget.kt	48MiB
+1	technical	core/src/main/java/tv/own/owntv/core/player/PlayerBudget.kt	4MiB
 2	technical	core/src/main/java/tv/own/owntv/core/player/PlayerBudget.kt	60
 1	technical	core/src/main/java/tv/own/owntv/core/player/PlayerBudget.kt	64MiB
+2	technical	core/src/main/java/tv/own/owntv/core/player/PlayerBudget.kt	8MiB
 1	empty	core/src/main/java/tv/own/owntv/core/player/ProviderLessonStore.kt	\0
 1	preference-key	core/src/main/java/tv/own/owntv/core/player/ProviderLessonStore.kt	core_version
 1	preference-key	core/src/main/java/tv/own/owntv/core/player/ProviderLessonStore.kt	lessons
@@ -7583,7 +7589,7 @@
 1	technical	player-core/src/main/java/tv/own/owntv/player/LivePreviewEngine.kt	buffering stalled
 1	log	player-core/src/main/java/tv/own/owntv/player/LivePreviewEngine.kt	building tunneled player (N19)
 1	log	player-core/src/main/java/tv/own/owntv/player/LivePreviewEngine.kt	connection pool evict failed: ${it.javaClass.simpleName}
-1	log	player-core/src/main/java/tv/own/owntv/player/LivePreviewEngine.kt	critical memory pressure — next tune rebuilds with the low-RAM buffer
+1	log	player-core/src/main/java/tv/own/owntv/player/LivePreviewEngine.kt	critical memory pressure
 1	protocol	player-core/src/main/java/tv/own/owntv/player/LivePreviewEngine.kt	dash
 1	technical	player-core/src/main/java/tv/own/owntv/player/LivePreviewEngine.kt	dataType=${mediaLoadData.dataType} canceled=$wasCanceled
 1	log	player-core/src/main/java/tv/own/owntv/player/LivePreviewEngine.kt	decoder exhausted — no MediaCodec instance available
@@ -7917,7 +7923,6 @@
 1	technical	player-core/src/main/java/tv/own/owntv/player/OwnTVPlayer.kt	5.1
 1	technical	player-core/src/main/java/tv/own/owntv/player/OwnTVPlayer.kt	60
 1	technical	player-core/src/main/java/tv/own/owntv/player/OwnTVPlayer.kt	7.1
-1	technical	player-core/src/main/java/tv/own/owntv/player/OwnTVPlayer.kt	8MiB
 1	technical	player-core/src/main/java/tv/own/owntv/player/OwnTVPlayer.kt	://
 1	technical	player-core/src/main/java/tv/own/owntv/player/OwnTVPlayer.kt	Android SDK built for
 1	log	player-core/src/main/java/tv/own/owntv/player/OwnTVPlayer.kt	CC software-decode override ${if (on) "ON" else "OFF"} (height=${load.currentHeightPx}px)
@@ -8012,6 +8017,7 @@
 1	technical	player-core/src/main/java/tv/own/owntv/player/OwnTVPlayer.kt	clip
 9	protocol	player-core/src/main/java/tv/own/owntv/player/OwnTVPlayer.kt	container-fps
 1	regex	player-core/src/main/java/tv/own/owntv/player/OwnTVPlayer.kt	could not initialize video chain
+1	log	player-core/src/main/java/tv/own/owntv/player/OwnTVPlayer.kt	critical memory pressure: the idle mpv core goes
 1	technical	player-core/src/main/java/tv/own/owntv/player/OwnTVPlayer.kt	curl-enabled
 1	technical	player-core/src/main/java/tv/own/owntv/player/OwnTVPlayer.kt	custom
 1	technical	player-core/src/main/java/tv/own/owntv/player/OwnTVPlayer.kt	cycle
@@ -8029,6 +8035,7 @@
 1	log	player-core/src/main/java/tv/own/owntv/player/OwnTVPlayer.kt	demux-fps=${videoDemuxFps(this)}
 6	technical	player-core/src/main/java/tv/own/owntv/player/OwnTVPlayer.kt	demuxer-cache-duration
 1	protocol	player-core/src/main/java/tv/own/owntv/player/OwnTVPlayer.kt	demuxer-cache-state
+1	technical	player-core/src/main/java/tv/own/owntv/player/OwnTVPlayer.kt	demuxer-donate-buffer
 3	technical	player-core/src/main/java/tv/own/owntv/player/OwnTVPlayer.kt	demuxer-max-back-bytes
 5	technical	player-core/src/main/java/tv/own/owntv/player/OwnTVPlayer.kt	demuxer-max-bytes
 3	technical	player-core/src/main/java/tv/own/owntv/player/OwnTVPlayer.kt	demuxer-readahead-secs
@@ -8185,7 +8192,7 @@
 2	technical	player-core/src/main/java/tv/own/owntv/player/OwnTVPlayer.kt	mute
 1	log	player-core/src/main/java/tv/own/owntv/player/OwnTVPlayer.kt	network back — reconnecting the live channel parked on ${_error.value}
 1	technical	player-core/src/main/java/tv/own/owntv/player/OwnTVPlayer.kt	network-timeout
-27	technical	player-core/src/main/java/tv/own/owntv/player/OwnTVPlayer.kt	no
+28	technical	player-core/src/main/java/tv/own/owntv/player/OwnTVPlayer.kt	no
 1	protocol	player-core/src/main/java/tv/own/owntv/player/OwnTVPlayer.kt	no hardware decoder opened for mpeg4
 1	log	player-core/src/main/java/tv/own/owntv/player/OwnTVPlayer.kt	no surface after ${SURFACE_WAIT_MS}ms — starting without a picture
 1	technical	player-core/src/main/java/tv/own/owntv/player/OwnTVPlayer.kt	no-video (mpv, Live) — audio progressing but no video frame after ~${elapsedMs}ms
