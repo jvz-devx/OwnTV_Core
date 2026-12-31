@@ -399,6 +399,9 @@ interface SeriesDao {
     @Query("SELECT * FROM episodes WHERE id = :id")
     suspend fun getEpisodeById(id: Long): EpisodeEntity?
 
+    @Query("SELECT * FROM episodes WHERE id IN (:ids)")
+    suspend fun getEpisodesByIds(ids: List<Long>): List<EpisodeEntity>
+
     @Query("SELECT * FROM episodes WHERE seriesId = :seriesId ORDER BY seasonNumber ASC, episodeNumber ASC")
     fun episodesBySeries(seriesId: Long): Flow<List<EpisodeEntity>>
 

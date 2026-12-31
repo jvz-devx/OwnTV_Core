@@ -36,7 +36,7 @@ import tv.own.owntv.core.model.HomeConfig
 import tv.own.owntv.core.model.HomeLiveRowMode
 import tv.own.owntv.core.model.HomeRow
 import tv.own.owntv.core.model.MediaType
-import tv.own.owntv.core.repository.activeSourceIds
+import tv.own.owntv.core.repository.ActiveProfileSources
 import tv.own.owntv.core.settings.SettingsRepository
 import tv.own.owntv.core.trending.TrendingMatcher
 import tv.own.owntv.core.trending.interleave
@@ -193,23 +193,31 @@ class HomeFeedReader(
         coroutineScope {
             val configAsync = async { settings.homeConfig(profileId).first() }
             val metadataAsync = async { settings.metadataConfig() }
+            // The playlists are read once for the whole load.
+            val linkedAsync = async { sourceDao.observeForProfile(profileId).first() }
             // Active-playlist filter + per-section enabledScope: Home rails never show Off sections.
-            val liveIdsAsync = async { activeSourceIds(settings, sourceDao, profileId, MediaType.LIVE).toSet() }
-            val movieIdsAsync = async { activeSourceIds(settings, sourceDao, profileId, MediaType.MOVIE).toSet() }
-            val seriesIdsAsync = async { activeSourceIds(settings, sourceDao, profileId, MediaType.SERIES).toSet() }
-            val allIdsAsync = async { sourceDao.sourceIdsForProfile(profileId).toSet() }
-            val continuationAsync = async { planner.buildContinuationItems(profileId) }
+            val activeAsync = async {
+                val linked = linkedAsync.await()
+                val chosen = settings.defaultSourceId.first()
+                ActiveProfileSources(profileId, linked.filter { it.id == chosen }.ifEmpty { linked })
+            }
+            // Hidden items / hidden categories (per profile) never surface on Home either.
+            val hiddenAsync = async { hiddenState(profileId, linkedAsync.await().map { it.id }) }
+            val continuationAsync = async {
+                val items = planner.buildContinuationItems(profileId, linkedAsync.await())
+                items to continuationRows(items)
+            }
             val favouritesAsync = async { channelDao.favoritesListAlpha(profileId).first() }
 
             val config = configAsync.await()
             val metadataConfig = metadataAsync.await()
             val preferredLanguage = metadataConfig.resolvedLanguage.substringBefore('-').ifBlank { "en" }.uppercase()
-            val liveIds = liveIdsAsync.await()
-            val movieIds = movieIdsAsync.await()
-            val seriesIds = seriesIdsAsync.await()
+            val active = activeAsync.await()
+            val liveIds = active.liveSourceIds.toSet()
+            val movieIds = active.movieSourceIds.toSet()
+            val seriesIds = active.seriesSourceIds.toSet()
 
-            // Hidden items / hidden categories (per profile) never surface on Home either.
-            val hidden = hiddenState(profileId, allIdsAsync.await().toList())
+            val hidden = hiddenAsync.await()
             // Trending and the recent-live query are independent of each other too.
             val recentLiveAsync = async {
                 channelDao.recentlyWatchedWithTimestampFiltered(profileId, liveIds.toList(), RECENT_LIVE_ROW_LIMIT).first()
@@ -218,7 +226,7 @@ class HomeFeedReader(
                 movieSourceIds = movieIds,
                 seriesSourceIds = seriesIds,
                 hidden = hidden,
-                sourceOrder = activeSourceIds(settings, sourceDao, profileId),
+                sourceOrder = active.sourceIds,
                 metadataEnabled = metadataConfig.enabled,
                 preferredLanguage = preferredLanguage,
             )
@@ -238,16 +246,17 @@ class HomeFeedReader(
                 seriesDao.storedSeasonCounts(trendingSeriesIds).associate { it.seriesId to it.seasonCount }
             }
 
-            val items = continuationAsync.await()
+            val (continued, rows) = continuationAsync.await()
+            val items = continued
                 .filter { item ->
-                    val sid = continuationSourceId(item) ?: return@filter false
+                    val sid = continuationSourceId(item, rows) ?: return@filter false
                     when (item.kind) {
                         LauncherContinuationKind.MOVIE -> sid in movieIds
                         LauncherContinuationKind.EPISODE -> sid in seriesIds
                         LauncherContinuationKind.LIVE -> sid in liveIds
                     }
                 }
-                .filterNot { isContinuationHidden(it, hidden) }
+                .filterNot { isContinuationHidden(it, rows, hidden) }
             val movies = items.filter { it.kind == LauncherContinuationKind.MOVIE }
             val series = items.filter { it.kind == LauncherContinuationKind.EPISODE }
             val liveWithTs = recentLiveAsync.await().filterNot { isChannelHidden(it.channel, hidden) }
@@ -266,7 +275,7 @@ class HomeFeedReader(
                 else seriesDao.snapshotFavoritesManual(profileId, ContentOrderEntity.FAV_CONTEXT, seriesIds.toList(), FAVORITE_VOD_ROW_LIMIT)
                     .filterNot { CustomizeKeys.series(it) in hidden.series.hiddenItems || (it.categoryId != null && it.categoryId in hidden.seriesCats) }
             }
-            val heroItems = buildHeroItems(items, liveWithTs, config)
+            val heroItems = buildHeroItems(items, rows, liveWithTs, config)
             // The two guide slices read different channel sets and never depend on each other.
             val recentGuideAsync = async {
                 if (HomeRow.RECENT_CHANNELS in config.visibleOrder && config.recentLiveMode == HomeLiveRowMode.ON_NOW) {
@@ -292,8 +301,8 @@ class HomeFeedReader(
                 trendingSeasonCounts = trendingSeasonCounts,
                 tmdbRows = tmdbRows,
                 heroItems = heroItems.map { names.of(it) },
-                continueMovies = movies.map { names.ofContinuation(it) },
-                continueSeries = series.map { names.ofContinuation(it) },
+                continueMovies = movies.map { names.ofContinuation(it, rows) },
+                continueSeries = series.map { names.ofContinuation(it, rows) },
                 recentLive = live.map { names.of(it) },
                 favoriteLive = favLive.map { names.of(it) },
                 favoriteMovies = favMoviesAsync.await().map { names.of(it) },
@@ -319,10 +328,8 @@ class HomeFeedReader(
                 liveCats.isEmpty() && movieCats.isEmpty() && seriesCats.isEmpty()
     }
 
-    private suspend fun hiddenState(profileId: Long, sourceIds: List<Long>): HiddenState {
-        val live = customize.observeVisible(profileId, MediaType.LIVE).first()
-        val movie = customize.observeVisible(profileId, MediaType.MOVIE).first()
-        val series = customize.observeVisible(profileId, MediaType.SERIES).first()
+    /** The three sections are read side by side. */
+    private suspend fun hiddenState(profileId: Long, sourceIds: List<Long>): HiddenState = coroutineScope {
         val isKidsProfile = profileDao.getById(profileId)?.isKids == true
         // A folder the user hid but follows in a category of their own still belongs on Home.
         suspend fun catIds(type: MediaType, cust: SectionCustomizations): Set<Long> {
@@ -333,16 +340,42 @@ class HomeFeedReader(
                 isKidsProfile,
             ) - cust.shownLinkedFolderIds
         }
-        return HiddenState(
-            live = live, movie = movie, series = series,
-            liveCats = catIds(MediaType.LIVE, live),
-            movieCats = catIds(MediaType.MOVIE, movie),
-            seriesCats = catIds(MediaType.SERIES, series),
+        fun section(type: MediaType) = async {
+            val cust = customize.observeVisible(profileId, type).first()
+            cust to catIds(type, cust)
+        }
+        val live = section(MediaType.LIVE)
+        val movie = section(MediaType.MOVIE)
+        val series = section(MediaType.SERIES)
+        HiddenState(
+            live = live.await().first, movie = movie.await().first, series = series.await().first,
+            liveCats = live.await().second, movieCats = movie.await().second, seriesCats = series.await().second,
+        )
+    }
+
+    /** The films, episodes and shows behind the Continue watching items, read together once. */
+    private class ContinuationRows(
+        val movies: Map<Long, MovieEntity>,
+        val episodes: Map<Long, EpisodeEntity>,
+        val series: Map<Long, SeriesEntity>,
+    ) {
+        fun movieOf(item: LauncherContinuationItem): MovieEntity? = movies[item.sourceItemId]
+        fun showOf(item: LauncherContinuationItem): SeriesEntity? = episodes[item.targetItemId]?.let { series[it.seriesId] }
+    }
+
+    private suspend fun continuationRows(items: List<LauncherContinuationItem>): ContinuationRows {
+        val movieIds = items.filter { it.kind == LauncherContinuationKind.MOVIE }.map { it.sourceItemId }
+        val episodeIds = items.filter { it.kind == LauncherContinuationKind.EPISODE }.map { it.targetItemId }
+        val episodes = if (episodeIds.isEmpty()) emptyList() else seriesDao.getEpisodesByIds(episodeIds)
+        return ContinuationRows(
+            movies = if (movieIds.isEmpty()) emptyMap() else movieDao.getByIds(movieIds).associateBy { it.id },
+            episodes = episodes.associateBy { it.id },
+            series = if (episodes.isEmpty()) emptyMap() else seriesDao.getSeriesByIds(episodes.map { it.seriesId }.distinct()).associateBy { it.id },
         )
     }
 
     /** The names the user gave items in Customize, put onto what Home draws. */
-    private inner class Names(
+    private class Names(
         val live: SectionCustomizations,
         val movie: SectionCustomizations,
         val series: SectionCustomizations,
@@ -358,11 +391,11 @@ class HomeFeedReader(
         }
 
         /** A film's title, or a show's — and the episode title too where it fell back to the show's. */
-        suspend fun ofContinuation(item: LauncherContinuationItem): LauncherContinuationItem = when (item.kind) {
+        fun ofContinuation(item: LauncherContinuationItem, rows: ContinuationRows): LauncherContinuationItem = when (item.kind) {
             LauncherContinuationKind.MOVIE -> if (movie.itemNames.isEmpty()) item else
-                movieDao.getById(item.sourceItemId)?.let { item.copy(title = movie.displayName(it)) } ?: item
+                rows.movieOf(item)?.let { item.copy(title = movie.displayName(it)) } ?: item
             LauncherContinuationKind.EPISODE -> if (series.itemNames.isEmpty()) item else
-                seriesDao.getEpisodeById(item.targetItemId)?.let { seriesDao.getSeriesById(it.seriesId) }?.let { s ->
+                rows.showOf(item)?.let { s ->
                     val shown = series.displayName(s)
                     item.copy(containerTitle = shown, title = if (item.title == s.name) shown else item.title)
                 } ?: item
@@ -454,35 +487,33 @@ class HomeFeedReader(
         else -> 0
     }
 
-    private suspend fun isContinuationHidden(item: LauncherContinuationItem, h: HiddenState): Boolean {
+    private suspend fun isContinuationHidden(item: LauncherContinuationItem, rows: ContinuationRows, h: HiddenState): Boolean {
         if (h.isEmpty) return false
         return when (item.kind) {
-            LauncherContinuationKind.MOVIE -> movieDao.getById(item.sourceItemId)?.let {
+            LauncherContinuationKind.MOVIE -> rows.movieOf(item)?.let {
                 CustomizeKeys.movie(it) in h.movie.hiddenItems || (it.categoryId != null && it.categoryId in h.movieCats)
             } ?: false
-            LauncherContinuationKind.EPISODE -> seriesDao.getEpisodeById(item.targetItemId)?.let { ep ->
-                seriesDao.getSeriesById(ep.seriesId)?.let { s ->
-                    CustomizeKeys.series(s) in h.series.hiddenItems || (s.categoryId != null && s.categoryId in h.seriesCats)
-                }
+            LauncherContinuationKind.EPISODE -> rows.showOf(item)?.let { s ->
+                CustomizeKeys.series(s) in h.series.hiddenItems || (s.categoryId != null && s.categoryId in h.seriesCats)
             } ?: false
             LauncherContinuationKind.LIVE -> channelDao.getById(item.sourceItemId)?.let { isChannelHidden(it, h) } ?: false
         }
     }
 
     /** The playlist a continuation item belongs to, for the active-playlist filter (null if it's gone). */
-    private suspend fun continuationSourceId(item: LauncherContinuationItem): Long? = when (item.kind) {
-        LauncherContinuationKind.MOVIE -> movieDao.getById(item.sourceItemId)?.sourceId
-        LauncherContinuationKind.EPISODE ->
-            seriesDao.getEpisodeById(item.targetItemId)?.let { seriesDao.getSeriesById(it.seriesId)?.sourceId }
+    private suspend fun continuationSourceId(item: LauncherContinuationItem, rows: ContinuationRows): Long? = when (item.kind) {
+        LauncherContinuationKind.MOVIE -> rows.movieOf(item)?.sourceId
+        LauncherContinuationKind.EPISODE -> rows.showOf(item)?.sourceId
         LauncherContinuationKind.LIVE -> channelDao.getById(item.sourceItemId)?.sourceId
     }
 
-    private suspend fun buildHeroItems(
+    private fun buildHeroItems(
         continuationItems: List<LauncherContinuationItem>,
+        rows: ContinuationRows,
         liveChannels: List<ChannelWithWatchedAt>,
         config: HomeConfig,
     ): List<HeroItem> {
-        data class Candidate(val engagedAt: Long, val resolve: suspend () -> HeroItem?)
+        data class Candidate(val engagedAt: Long, val resolve: () -> HeroItem?)
 
         val candidates = mutableListOf<Candidate>()
 
@@ -490,14 +521,14 @@ class HomeFeedReader(
             when (item.kind) {
                 LauncherContinuationKind.MOVIE -> if (config.heroIncludeMovies) {
                     candidates += Candidate(item.lastEngagementAt) {
-                        val movie = movieDao.getById(item.sourceItemId) ?: return@Candidate null
+                        val movie = rows.movieOf(item) ?: return@Candidate null
                         HeroItem.MovieHero(movie, item)
                     }
                 }
                 LauncherContinuationKind.EPISODE -> if (config.heroIncludeSeries) {
                     candidates += Candidate(item.lastEngagementAt) {
-                        val episode = seriesDao.getEpisodeById(item.targetItemId) ?: return@Candidate null
-                        val series = seriesDao.getSeriesById(episode.seriesId) ?: return@Candidate null
+                        val episode = rows.episodes[item.targetItemId] ?: return@Candidate null
+                        val series = rows.series[episode.seriesId] ?: return@Candidate null
                         HeroItem.SeriesHero(series, episode, item)
                     }
                 }

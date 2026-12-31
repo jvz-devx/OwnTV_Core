@@ -3,6 +3,7 @@ package tv.own.owntv.core.launcher
 import androidx.core.net.toUri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import tv.own.owntv.core.customize.CustomizationStore
@@ -17,6 +18,7 @@ import tv.own.owntv.core.database.entity.EpisodeEntity
 import tv.own.owntv.core.database.entity.MovieEntity
 import tv.own.owntv.core.database.entity.PlaybackProgressEntity
 import tv.own.owntv.core.database.entity.SeriesEntity
+import tv.own.owntv.core.database.entity.SourceEntity
 import tv.own.owntv.core.model.MediaType
 import java.nio.ByteBuffer
 import java.security.MessageDigest
@@ -35,14 +37,25 @@ class LauncherRecommendationPlanner(
         private const val WATCH_NEXT_MIN_POSITION_MS = 10_000L
         private const val WATCH_NEXT_COMPLETE_FRACTION = 0.95f
         private const val CONTINUATION_MAX_ITEMS = 10
+
+        /** Rows looked up at once: enough for a full list when none is hidden. */
+        private const val CONTINUATION_BATCH = 10
     }
 
     suspend fun buildSnapshot(profileId: Long): LauncherSnapshot = withContext(Dispatchers.IO) {
         LauncherSnapshot(profileId = profileId, continuationItems = buildContinuationItems(profileId))
     }
 
-    suspend fun buildContinuationItems(profileId: Long): List<LauncherContinuationItem> = withContext(Dispatchers.IO) {
-        val sources = sourcesForProfile(profileId)
+    /**
+     * The last things worth carrying on with, newest first. Saved positions are read newest first and
+     * their films and shows a few at a time, until there are enough: a long history is mostly rows that
+     * never show. [linkedSources] are the profile's playlists, for a caller that has read them already.
+     */
+    suspend fun buildContinuationItems(
+        profileId: Long,
+        linkedSources: List<SourceEntity>? = null,
+    ): List<LauncherContinuationItem> = withContext(Dispatchers.IO) {
+        val sources = linkedSources ?: sourcesForProfile(profileId)
         if (sources.isEmpty()) return@withContext emptyList()
         // Continue watching is read from resume points, so a section whose watch history is off would
         // otherwise still list what was watched there, on Home and on the TV launcher.
@@ -50,81 +63,71 @@ class LauncherRecommendationPlanner(
             else sources.filter { it.syncMovies }.map { it.id }.toSet()
         val seriesSourceIds = if (!settings.savesHistory(profileId, MediaType.SERIES)) emptySet()
             else sources.filter { it.syncSeries }.map { it.id }.toSet()
-        if (movieSourceIds.isEmpty() && seriesSourceIds.isEmpty()) return@withContext emptyList()
 
-        val allProgress = progressDao.getAllOnce().filter { it.profileId == profileId }
-        val out = ArrayList<LauncherContinuationItem>()
-
-        // Everything below used to re-read the same rows once per progress entry. The visibility check
-        // re-loads the profile on EVERY call, and the episode/series pair for a show is fetched twice —
-        // once to pick the latest progress, then again to build the item. On a long watch history that
-        // repetition, not the work itself, was most of this function's cost (150-590ms on a TCL, the
-        // slowest single step of the Home load). These three caches are scoped to one build, so a
-        // profile edit or a category change still takes effect on the next refresh.
+        // The visibility check loads the profile on every call. The answers are kept for this one build,
+        // so a profile edit or a category change still takes effect on the next refresh.
         val visibleByCategory = HashMap<Long?, Boolean>()
         suspend fun categoryVisible(categoryId: Long?): Boolean =
             visibleByCategory.getOrElse(categoryId) {
                 isCategoryVisibleToProfile(profileId, categoryId).also { visibleByCategory[categoryId] = it }
             }
 
-        val episodeById = HashMap<Long, EpisodeEntity?>()
-        suspend fun episode(id: Long): EpisodeEntity? =
-            if (episodeById.containsKey(id)) episodeById[id]
-            else seriesDao.getEpisodeById(id).also { episodeById[id] = it }
-
-        val showById = HashMap<Long, tv.own.owntv.core.database.entity.SeriesEntity?>()
-        suspend fun show(id: Long): tv.own.owntv.core.database.entity.SeriesEntity? =
-            if (showById.containsKey(id)) showById[id]
-            else seriesDao.getSeriesById(id).also { showById[id] = it }
-
-        for (progress in allProgress) {
-            when (progress.mediaType) {
-                MediaType.MOVIE -> {
-                    val movie = movieDao.getById(progress.itemId) ?: continue
-                    if (movie.sourceId !in movieSourceIds) continue
-                    if (!categoryVisible(movie.categoryId)) continue
-                    if (!eligibleForWatchNext(progress.positionMs, progress.durationMs)) continue
-                    out += movieItem(movie, progress)
-                }
-
-                MediaType.EPISODE -> Unit
-                MediaType.LIVE, MediaType.SERIES -> Unit
-            }
-        }
-
-        val latestBySeries = LinkedHashMap<Long, PlaybackProgressEntity>()
-        for (progress in allProgress) {
-            if (progress.mediaType != MediaType.EPISODE) continue
-            val episode = episode(progress.itemId) ?: continue
-            val show = show(episode.seriesId) ?: continue
-            if (show.sourceId !in seriesSourceIds) continue
-            if (!categoryVisible(show.categoryId)) continue
-            val current = latestBySeries[episode.seriesId]
-            if (current == null || progress.updatedAt >= current.updatedAt) {
-                latestBySeries[episode.seriesId] = progress
-            }
-        }
-        // One full episode list per show, and a show with saved progress usually has hundreds of rows.
-        // Fetched in sequence these stacked up into the slowest part of the Home load; fetched together
-        // they overlap, which WAL allows. Order is preserved because the results are re-read in the
-        // original iteration order below.
-        val episodeLists = latestBySeries.map { (seriesId, progress) ->
-            progress to async { orderedEpisodes(seriesId) }
-        }
-        for ((progress, listAsync) in episodeLists) {
-            val episode = episode(progress.itemId) ?: continue
-            val show = show(episode.seriesId) ?: continue
-            val episodes = listAsync.await()
-            val currentIndex = episodes.indexOfFirst { it.id == episode.id }
-            val complete = isCompleted(progress)
-            if (!complete && !eligibleForWatchNext(progress.positionMs, progress.durationMs)) continue
-            if (complete && currentIndex == episodes.lastIndex) continue
-            out += episodeItem(show, episode, progress, episodes, currentIndex, complete)
-        }
-        out.sortedByDescending { it.lastEngagementAt }.take(CONTINUATION_MAX_ITEMS)
+        val movies = if (movieSourceIds.isEmpty()) emptyList() else continuedMovies(profileId, movieSourceIds, ::categoryVisible)
+        // Nothing older than the last of ten films can still make the list.
+        val since = movies.getOrNull(CONTINUATION_MAX_ITEMS - 1)?.lastEngagementAt ?: Long.MIN_VALUE
+        val episodes = if (seriesSourceIds.isEmpty()) emptyList() else continuedEpisodes(profileId, seriesSourceIds, since, ::categoryVisible)
+        (movies + episodes).sortedByDescending { it.lastEngagementAt }.take(CONTINUATION_MAX_ITEMS)
     }
 
-    suspend fun sourcesForProfile(profileId: Long): List<tv.own.owntv.core.database.entity.SourceEntity> =
+    private suspend fun continuedMovies(
+        profileId: Long,
+        sourceIds: Set<Long>,
+        categoryVisible: suspend (Long?) -> Boolean,
+    ): List<LauncherContinuationItem> {
+        val out = ArrayList<LauncherContinuationItem>(CONTINUATION_MAX_ITEMS)
+        val started = progressDao.newestFirst(profileId, MediaType.MOVIE).filter { eligibleForWatchNext(it.positionMs, it.durationMs) }
+        for (batch in started.chunked(CONTINUATION_BATCH)) {
+            val movies = movieDao.getByIds(batch.map { it.itemId }).associateBy { it.id }
+            for (progress in batch) {
+                val movie = movies[progress.itemId] ?: continue
+                if (movie.sourceId !in sourceIds || !categoryVisible(movie.categoryId)) continue
+                out += movieItem(movie, progress)
+                if (out.size == CONTINUATION_MAX_ITEMS) return out
+            }
+        }
+        return out
+    }
+
+    /** One item per show, from the episode watched last; none that was watched at [since] or before. */
+    private suspend fun continuedEpisodes(
+        profileId: Long,
+        sourceIds: Set<Long>,
+        since: Long,
+        categoryVisible: suspend (Long?) -> Boolean,
+    ): List<LauncherContinuationItem> = coroutineScope {
+        val out = ArrayList<LauncherContinuationItem>(CONTINUATION_MAX_ITEMS)
+        val started = seriesDao.latestEpisodes(profileId).filter { (_, progress) ->
+            progress.updatedAt > since && (isCompleted(progress) || eligibleForWatchNext(progress.positionMs, progress.durationMs))
+        }
+        for (batch in started.chunked(CONTINUATION_BATCH)) {
+            val shows = seriesDao.getSeriesByIds(batch.map { it.episode.seriesId }).associateBy { it.id }
+            val visible = batch.filter { shows[it.episode.seriesId]?.let { show -> show.sourceId in sourceIds && categoryVisible(show.categoryId) } == true }
+            // Only a finished episode needs the show's whole list, for the one after it. The lists are
+            // read side by side, which WAL allows.
+            val lists = visible.map { if (isCompleted(it.progress)) async { orderedEpisodes(it.episode.seriesId) } else null }
+            visible.forEachIndexed { i, (episode, progress) ->
+                val episodes = lists[i]?.await().orEmpty()
+                val currentIndex = episodes.indexOfFirst { it.id == episode.id }
+                val complete = lists[i] != null
+                if (complete && currentIndex == episodes.lastIndex) return@forEachIndexed
+                out += episodeItem(shows.getValue(episode.seriesId), episode, progress, episodes, currentIndex, complete)
+            }
+            if (out.size >= CONTINUATION_MAX_ITEMS) break
+        }
+        out
+    }
+
+    suspend fun sourcesForProfile(profileId: Long): List<SourceEntity> =
         sourceDao.observeForProfile(profileId).first()
 
     suspend fun sourceIdsForProfile(profileId: Long): Set<Long> = sourcesForProfile(profileId).map { it.id }.toSet()
