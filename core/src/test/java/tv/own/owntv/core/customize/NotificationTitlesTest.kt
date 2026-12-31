@@ -40,4 +40,14 @@ class NotificationTitlesTest {
         say(null, 2)
         assertEquals(listOf(listOf("Film", 1), listOf("Film", 2), listOf(null, 2)), posted)
     }
+
+    @Test
+    fun `the same words are posted again after a minute, for a post the system refused later`() {
+        var posts = 0
+        repeat(25) { // two minutes of a recording, which reports every five seconds
+            titles.postIfNew(listOf("News")) { posts++ }
+            now += 5 * second
+        }
+        assertEquals(3, posts)
+    }
 }

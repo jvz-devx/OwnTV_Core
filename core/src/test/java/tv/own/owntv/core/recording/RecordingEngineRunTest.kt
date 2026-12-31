@@ -460,8 +460,13 @@ class RecordingEngineRunTest {
     @Test
     fun `an error page sent as a channel is not recorded`() = runBlocking {
         repeat(9) { answers += "\n<!DOCTYPE html><html><body>Too many users</body></html>".toByteArray() }
-        row = row.copy(stopMs = System.currentTimeMillis() + 2_000)
-        engine.drainQueue {}
+        // Time for one attempt. On a busy machine the small server here can hang up without having answered,
+        // which is a dropped connection and not a page: then once more.
+        var runs = 0
+        do {
+            row = row.copy(status = RecordingStatus.SCHEDULED, stopMs = System.currentTimeMillis() + 2_000)
+            engine.drainQueue {}
+        } while (row.failure == RecordingFailure.NETWORK && ++runs < 4)
         assertEquals(RecordingFailure.STREAM_UNAVAILABLE, row.failure)
         assertEquals(0L, File(dir, "News.ts").length())
     }

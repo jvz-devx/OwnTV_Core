@@ -11,6 +11,19 @@ import org.junit.Test
 class DownloadBlocksTest {
 
     @Test
+    fun `only a box under two gigabytes gets fewer connections, a television only fewer waiting pieces`() {
+        assertEquals(BlockRoom.LITTLE, BlockRoom.ofLowSpec(1_000_000_000, lowRamDevice = false))
+        assertEquals(BlockRoom.LITTLE, BlockRoom.ofLowSpec(1_950_000_000, lowRamDevice = true))
+        val television = BlockRoom.ofLowSpec(1_950_000_000, lowRamDevice = false)
+        assertEquals(BlockRoom.LESS, television)
+        assertEquals(8, television.connections)
+        assertEquals("40 MB", 10, television.blocks(8))
+        assertEquals("24 MB", 6, BlockRoom.LITTLE.blocks(BlockRoom.LITTLE.connections))
+        assertEquals("68 MB, as before", 17, BlockRoom.PLENTY.blocks(8))
+        for (room in BlockRoom.entries) assertEquals("one connection", 3, room.blocks(1))
+    }
+
+    @Test
     fun `an array is used again once its piece is written`() {
         val blocks = DownloadBlocks(from = 0, total = 1_000, blockBytes = 10)
         var at = 0L

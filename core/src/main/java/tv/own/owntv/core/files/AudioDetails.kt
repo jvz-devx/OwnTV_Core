@@ -19,9 +19,7 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
@@ -47,9 +45,6 @@ object AudioDetails {
     private val releases = LruCache<Pair<String, String>, List<String>>(32)
     private val lyrics = LruCache<LyricsKey, AudioLyrics>(32)
     private val kept = KeptAudioTags()
-
-    /** A page of music asks for all its files at once; more than two at a time only fight over the disk. */
-    private val opening = Semaphore(2)
     private val lyricGate = RequestGate(700)
     private val musicGate = RequestGate(1_000)
     private val coverGate = RequestGate(1_000)
@@ -61,29 +56,26 @@ object AudioDetails {
     suspend fun tags(context: Context, file: LocalFile, coverPx: Int = COVER_PX): AudioTags = withContext(Dispatchers.IO) {
         // A server file is not opened just to show a row: that is a network read per tile.
         if (file.remote) return@withContext AudioTags(null, null, null, file.durationMs, null)
-        kept.get(file, coverPx) ?: opening.withPermit { kept.get(file, coverPx) ?: open(context, file, coverPx) }
+        kept.read(file, coverPx) { open(context, file, coverPx) }
     }
 
-    private fun open(context: Context, file: LocalFile, coverPx: Int): AudioTags =
-        runCatching {
-            val reader = MediaMetadataRetriever()
-            try {
-                if (file.location.startsWith('/')) reader.setDataSource(file.location)
-                else reader.setDataSource(context, file.location.toUri())
-                AudioTags(
-                    reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)?.takeIf(String::isNotBlank),
-                    reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)?.takeIf(String::isNotBlank),
-                    reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)?.takeIf(String::isNotBlank),
-                    reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull(),
-                    if (coverPx <= 0) null
-                    else reader.embeddedPicture?.takeIf { it.size <= MAX_IMAGE }?.let { image(it, coverPx) },
-                )
-            } finally {
-                reader.release()
-            }
-        }.onSuccess { kept.put(file, coverPx, it) }
-            // Not kept: a drive that is just being plugged in reads fine a moment later.
-            .getOrElse { AudioTags(null, null, null, null, null) }
+    private fun open(context: Context, file: LocalFile, coverPx: Int): AudioTags {
+        val reader = MediaMetadataRetriever()
+        return try {
+            if (file.location.startsWith('/')) reader.setDataSource(file.location)
+            else reader.setDataSource(context, file.location.toUri())
+            AudioTags(
+                reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)?.takeIf(String::isNotBlank),
+                reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)?.takeIf(String::isNotBlank),
+                reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)?.takeIf(String::isNotBlank),
+                reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull(),
+                if (coverPx <= 0) null
+                else reader.embeddedPicture?.takeIf { it.size <= MAX_IMAGE }?.let { image(it, coverPx) },
+            )
+        } finally {
+            reader.release()
+        }
+    }
 
     /** Lets go of the covers kept in memory. They are never recycled: a page may still be drawing one. */
     fun trim() = kept.dropCovers()

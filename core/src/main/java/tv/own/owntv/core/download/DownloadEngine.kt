@@ -37,7 +37,6 @@ import tv.own.owntv.core.model.DownloadStatus
 import tv.own.owntv.core.model.MediaType
 import tv.own.owntv.core.network.HttpClient
 import tv.own.owntv.core.network.StreamHeaders
-import tv.own.owntv.core.player.PlayerBudget
 import tv.own.owntv.core.settings.SettingsRepository
 import tv.own.owntv.core.settings.SourceOverrides
 import tv.own.owntv.core.stalker.StalkerClient
@@ -118,7 +117,7 @@ class DownloadEngine(
     private var queueDirty = false
 
     /** Null until a download asked the device; a test gives its own. */
-    internal var fewBlocks: Boolean? = null
+    internal var blockRoom: BlockRoom? = null
     internal var rampIntervalMs = RAMP_INTERVAL_MS
 
     private val _singleStreamBusy = MutableStateFlow<Set<Long>>(emptySet())
@@ -475,7 +474,7 @@ class DownloadEngine(
      * multi-connection downloads slower there than one connection (5 MB/s against 14). Written in
      * order, the file on disk is always a clean prefix, so a resume is just "Range from its length".
      *
-     * How many blocks may be in memory is up to [blocksFor]. A block whose connection failed goes back
+     * How many blocks may be in memory is up to [BlockRoom]. A block whose connection failed goes back
      * to the front of the queue; the attempt fails only when no connection is left.
      */
     private suspend fun runBlocks(
@@ -496,8 +495,8 @@ class DownloadEngine(
         val room = MutableStateFlow(0)
         var written = existing
         var lastError: DownloadFailure? = null
-        val few = fewBlocks()
-        val ramp = ConnectionRamp(if (few) FEW_CONNECTIONS else ConnectionRamp.MAX_CONNECTIONS)
+        val memory = blockRoom ?: BlockRoom.of(context).also { blockRoom = it }
+        val ramp = ConnectionRamp(memory.connections)
         val rate = TransferRate()
         // How many connections the ramp has earned so far. Starts at one.
         var wanted = 1
@@ -506,7 +505,7 @@ class DownloadEngine(
             val worker = launch(Dispatchers.IO) {
                 while (isActive) {
                     val seen = room.value
-                    val block = blocks.take(blocksFor(connections.get(), few))
+                    val block = blocks.take(memory.blocks(connections.get()))
                     if (block == null) {
                         if (!blocks.moreToFetch) return@launch
                         // Never run far ahead of what is written: memory, not the network, is the limit there.
@@ -596,13 +595,6 @@ class DownloadEngine(
         completeDownload(d, size)
         true
     }
-
-    /** Whether this device is short of memory: then a download may not take 60 MB of it. */
-    private fun fewBlocks(): Boolean = fewBlocks ?: PlayerBudget.of(context).lowSpec.also { fewBlocks = it }
-
-    /** How many blocks may be in memory at once, those still coming in counted too. */
-    private fun blocksFor(connections: Int, few: Boolean): Int =
-        connections + if (few) AHEAD_BLOCKS else maxOf(connections + 1, AHEAD_BLOCKS)
 
     /** Fills [block]; anything but exactly its bytes is a failure. */
     private fun fetchBlock(resolved: Resolved, block: DownloadBlocks.Block) {
@@ -720,12 +712,6 @@ class DownloadEngine(
 
         /** What one connection fetches at a time; also the step in which the file grows. */
         const val BLOCK_BYTES = 4 * 1024 * 1024
-
-        /** Blocks that may wait in memory beyond one per connection, for a slow block ahead of them. */
-        const val AHEAD_BLOCKS = 2
-
-        /** The most connections on a device short of memory: with [AHEAD_BLOCKS] that is 24 MB of blocks. */
-        const val FEW_CONNECTIONS = 4
 
         /** Below this much left, a file is fetched over one connection. */
         const val MIN_SPLIT_BYTES = 16L * 1024 * 1024

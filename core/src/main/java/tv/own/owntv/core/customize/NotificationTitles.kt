@@ -15,6 +15,7 @@ internal class NotificationTitles(
 
     private val answers = HashMap<Long, Answer>()
     private var posted: List<Any?>? = null
+    private var postedAt = 0L
 
     suspend fun mayShow(id: Long): Boolean {
         val now = nanoTime()
@@ -22,10 +23,16 @@ internal class NotificationTitles(
         return !kept.hidden
     }
 
-    /** Posts when [says] is not what was posted last. A post that failed is tried again with the next report. */
+    /**
+     * Posts when [says] is not what was posted last. A post that failed at once is tried again with the next
+     * report. The system can also refuse one later, and a viewer can swipe one away, so the same words are
+     * posted again after [KEPT_NS].
+     */
     fun postIfNew(says: List<Any?>, post: () -> Unit) {
-        if (says == posted) return
+        val now = nanoTime()
+        if (says == posted && now - postedAt < KEPT_NS) return
         posted = says.takeIf { runCatching(post).isSuccess }
+        postedAt = now
     }
 
     private companion object {
