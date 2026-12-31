@@ -2,11 +2,10 @@ package tv.own.owntv.core.timeshift
 
 import tv.own.owntv.core.recording.DashPosition
 import tv.own.owntv.core.recording.HlsPosition
-import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.io.InputStream
-import java.io.OutputStream
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -53,7 +52,9 @@ class TimeshiftSession(
     private val lock = Object()
     private val pieces = ArrayDeque<Piece>()
     private var nextIndex = 0L
-    private var out: OutputStream? = null
+    private var out: PieceWriter? = null
+    /** A piece begins every two seconds: the array it gathers packets in goes from each to the next. */
+    private var spareBuffer: ByteArray? = null
     private var pendingGap = false
     @Volatile private var closed = false
 
@@ -142,7 +143,8 @@ class TimeshiftSession(
             gapBefore = pendingGap && previous != null,
         )
         pendingGap = false
-        out = BufferedOutputStream(piece.file.outputStream(), WRITE_BUFFER)
+        out = PieceWriter(piece.file.outputStream(), spareBuffer ?: ByteArray(WRITE_BUFFER))
+        spareBuffer = null
         pieces.addLast(piece)
         lock.notifyAll()
     }
@@ -176,8 +178,7 @@ class TimeshiftSession(
 
     private fun finishOpenPieceLocked(durationMs: Long?) {
         val stream = out ?: return
-        runCatching { stream.flush(); stream.close() }
-        out = null
+        closeLocked(stream)
         pieces.lastOrNull()?.let { piece ->
             piece.bytes = piece.file.length()
             // Closed without a measured length (a broken connection): the wall clock is all there is, up to
@@ -187,12 +188,17 @@ class TimeshiftSession(
         }
     }
 
+    private fun closeLocked(stream: PieceWriter) {
+        out = null
+        spareBuffer = stream.close()
+    }
+
     /** Drop what the window and the storage floor no longer allow. Returns how many pieces went. */
     fun trim(windowMs: Long, usableBytes: Long = dir.usableSpace): Int = synchronized(lock) {
-        val list = pieces.toList()
         val drop = TimeshiftRules.piecesToDrop(
-            durationsMs = list.map { durationOfLocked(it) },
-            sizes = list.map { it.bytes },
+            count = pieces.size,
+            durationMs = { durationOfLocked(pieces[it]) },
+            size = { pieces[it].bytes },
             windowMs = windowMs,
             usableBytes = usableBytes,
         )
@@ -389,9 +395,8 @@ class TimeshiftSession(
         synchronized(lock) {
             if (closed) return
             closed = true
-            runCatching { out?.close() }
-            out = null
             dropAllLocked()
+            spareBuffer = null
             initFile?.delete()
             runCatching { dir.deleteRecursively() } // the walk throws if the folder vanishes under it
             lock.notifyAll()
@@ -401,10 +406,47 @@ class TimeshiftSession(
     private fun dropAllLocked() {
         savedPcrMs = null
         savedStreamFlaggedRandomAccess = true
-        runCatching { out?.close() }
-        out = null
+        out?.let(::closeLocked)
         pieces.forEach { it.file.delete() }
         pieces.clear()
+    }
+
+    /**
+     * The file of the running piece. Its [buffer] is the next piece's as soon as this one is closed, and a
+     * write can still be under way then (the copy was dropped from another thread): what comes after the end
+     * is lost, as it was going to be, and never lands in the next piece.
+     */
+    private class PieceWriter(private val file: FileOutputStream, private var buffer: ByteArray?) {
+        private var held = 0
+
+        @Synchronized
+        fun write(bytes: ByteArray, offset: Int, length: Int) {
+            val into = buffer ?: return
+            if (length > into.size - held) {
+                file.write(into, 0, held)
+                held = 0
+            }
+            if (length >= into.size) return file.write(bytes, offset, length)
+            System.arraycopy(bytes, offset, into, held, length)
+            held += length
+        }
+
+        @Synchronized
+        fun flush() {
+            val from = buffer ?: return
+            if (held > 0) file.write(from, 0, held)
+            held = 0
+        }
+
+        /** Gives the buffer back; null when it was closed already. */
+        @Synchronized
+        fun close(): ByteArray? {
+            val from = buffer ?: return null
+            runCatching { flush() }
+            runCatching { file.close() }
+            buffer = null
+            return from
+        }
     }
 
     private companion object {
