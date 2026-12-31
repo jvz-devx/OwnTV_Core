@@ -26,7 +26,7 @@ import tv.own.owntv.core.stalker.StalkerClient
 import tv.own.owntv.core.stalker.StreamUrlResolver
 import java.util.concurrent.ConcurrentLinkedQueue
 
-/** The two guide caches end at 500 channels, and the channel used longest ago is the one that goes. */
+/** The two guide caches end at 500 channels, and the channel used longest ago is the one that goes. What was dropped stays away. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class LiveEpgCacheLimitTest {
@@ -34,8 +34,12 @@ class LiveEpgCacheLimitTest {
 
     /** The channels the provider was asked about, in order. */
     private val asked = ConcurrentLinkedQueue<String>()
+
+    /** Happens once, while the provider is answering. */
+    private var meanwhile: (() -> Unit)? = null
     private val http = OkHttpClient.Builder().addInterceptor { chain ->
         asked += chain.request().url.queryParameter("stream_id").orEmpty()
+        meanwhile?.also { meanwhile = null }?.invoke()
         Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
             .body("""{"epg_listings":[]}""".toResponseBody("application/json".toMediaType())).build()
     }.build()
@@ -55,8 +59,28 @@ class LiveEpgCacheLimitTest {
     @Test
     fun `the rows of the guide`() = holdsFiveHundred { reader.providerProgrammes(it, SectionCustomizations(), 0) }
 
-    private fun holdsFiveHundred(ask: suspend (ChannelEntity) -> Unit) = runBlocking {
+    @Test
+    fun `an answer asked for before the offset changed is not kept`() = runBlocking<Unit> {
+        insertSource()
+        val channel = ChannelEntity(id = 1, sourceId = 1, name = "C1", streamUrl = "u", remoteId = "1")
+        val asks = listOf<suspend () -> Unit>(
+            { reader.nowNext(channel, SectionCustomizations(), 0) },
+            { reader.providerProgrammes(channel, SectionCustomizations(), 0) },
+        )
+        for (ask in asks) for (drop in listOf<() -> Unit>({ reader.invalidate(1) }, { reader.clearCache() })) {
+            reader.clearCache()
+            asked.clear()
+            meanwhile = drop
+            repeat(3) { ask() }
+            assertEquals("asked again once, then kept", listOf("1", "1"), asked.toList())
+        }
+    }
+
+    private suspend fun insertSource() =
         db.sourceDao().insert(SourceEntity(id = 1, name = "P", type = SourceType.XTREAM, url = "http://h", username = "u", password = "p", createdAt = 1))
+
+    private fun holdsFiveHundred(ask: suspend (ChannelEntity) -> Unit) = runBlocking {
+        insertSource()
         suspend fun channel(id: Int) = ask(ChannelEntity(id = id.toLong(), sourceId = 1, name = "C$id", streamUrl = "u", remoteId = "$id"))
 
         for (id in 1..500) channel(id)

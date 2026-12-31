@@ -91,14 +91,29 @@ class LiveEpgReader(
     /** Provider-fetched guide rows per channel, so the grid and the preview share one request. */
     private val providerRows = LruCache<Long, CachedRows>(MAX_CACHED_CHANNELS)
 
+    /** Counts what was dropped, so an answer asked for before that is not put back after it. */
+    private var drops = 0
+
+    @Synchronized
+    private fun dropsSoFar(): Int = drops
+
+    @Synchronized
+    private fun <T : Any> LruCache<Long, T>.keep(channelId: Long, value: T, askedAt: Int) {
+        if (askedAt == drops) put(channelId, value)
+    }
+
     /** Drop everything cached — the global guide offset moved, and both caches hold shifted times. */
+    @Synchronized
     fun clearCache() {
+        drops++
         cache.evictAll()
         providerRows.evictAll()
     }
 
     /** Drop what is cached for one channel (its EPG match or per-channel shift changed). */
+    @Synchronized
     fun invalidate(channelId: Long) {
+        drops++
         cache.remove(channelId)
         providerRows.remove(channelId)
     }
@@ -108,6 +123,7 @@ class LiveEpgReader(
     suspend fun nowNext(ch: ChannelEntity, cust: SectionCustomizations, globalShiftMinutes: Int): EpgNowNext? =
         withContext(Dispatchers.IO) {
             val now = System.currentTimeMillis()
+            val askedAt = dropsSoFar()
             cache[ch.id]?.takeIf { cachedNowNextUsable(it.at, it.data, now) }?.let { return@withContext it.data }
 
             // 1) Bulk guide via the effective EPG id (manual match overrides the channel's own id).
@@ -132,7 +148,7 @@ class LiveEpgReader(
                     val days = runCatching { epgDao.coverageDays(epgKey) }.getOrNull()?.takeIf { it > 0 }
                     fun EpgProgrammeEntity.shifted() = EpgShift.apply(this, shift).toXt()
                     val result = EpgNowNext(nowProg?.shifted(), nextProg?.shifted(), future.drop(1).take(4).map { it.shifted() }, previous = prevProg?.shifted(), coverageDays = days, nowDetails = nowProg?.details)
-                    cache.put(ch.id, CachedEpg(now, result))
+                    cache.keep(ch.id, CachedEpg(now, result), askedAt)
                     return@withContext result
                 }
             }
@@ -148,7 +164,7 @@ class LiveEpgReader(
             // Short-EPG responses sometimes include the just-finished programme — surface it as "Before".
             val previous = entries.filter { it.stopMs <= (current?.startMs ?: now) }.maxByOrNull { it.stopMs }
             val result = EpgNowNext(current, future.firstOrNull(), future.drop(1).take(4), previous = previous)
-            cache.put(ch.id, CachedEpg(now, result))
+            cache.keep(ch.id, CachedEpg(now, result), askedAt)
             result
         }
 
@@ -207,6 +223,7 @@ class LiveEpgReader(
         globalShiftMinutes: Int,
     ): List<EpgProgrammeEntity> = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
+        val askedAt = dropsSoFar()
         providerRows[channel.id]?.takeIf { now - it.at < CACHE_TTL_MS }?.let { return@withContext it.rows }
         val shift = EpgShift.minutesFor(cust, channel, globalShiftMinutes)
         val key = (cust.epgMatchResolver.epgIdFor(channel) ?: channel.epgChannelId)
@@ -222,7 +239,7 @@ class LiveEpgReader(
                 description = it.description,
             )
         }.sortedBy { it.startMs }
-        providerRows.put(channel.id, CachedRows(now, rows))
+        providerRows.keep(channel.id, CachedRows(now, rows), askedAt)
         rows
     }
 
