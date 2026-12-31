@@ -153,6 +153,28 @@ class ImportResultTest {
         }
     }
 
+    /** Series are written once 5,000 episodes are read, so "Music" comes in the second write. */
+    @Test
+    fun `a first import tried again gives no series the row of another`() = runBlocking<Unit> {
+        val source = SourceEntity(id = 1, name = "Playlist", type = SourceType.M3U, url = "", epgUrl = "http://example.invalid")
+        db.sourceDao().insert(source)
+        val syncer = M3uSyncer(
+            context, db.sourceDao(), db.categoryDao(), db.channelDao(), db.movieDao(), db.seriesDao(), M3uParser(), HttpClient(OkHttpClient()), BulkInsertHelper(db), support(), ImportBudget(),
+        )
+        suspend fun load(first: String): Map<String, Long> {
+            val episodes = listOf("$first S01E01") + (1..5000).map { "Long S01E$it" } + "Music S01E01"
+            val list = episodes.withIndex().joinToString("", prefix = "#EXTM3U\n") { (i, name) ->
+                "#EXTINF:-1 tvg-type=\"series\" group-title=\"Shows\",$name\nhttp://example.invalid/${name.substringBefore(' ')}/$i.mp4\n"
+            }
+            syncer.sync(source.copy(url = folder.newFile().apply { writeText(list) }.path), SyncCounters(SyncContentTypes()) {}, SyncStatsCollector(1))
+            return db.seriesDao().contentHashesForSource(1).associate { it.remoteId.substringBefore('\u0001') to it.id }
+        }
+        val before = load("One")
+        val after = load("Live, Love, Music")
+        assertEquals(setOf("Live, Love, Music", "Long", "Music"), after.keys)
+        assertEquals(before["Music"], after["Music"])
+    }
+
     private fun importPlaylists(budget: ImportBudget, categoryIds: Boolean = true): String = runBlocking {
         val stored = ArrayList<String>()
         for ((id, vodOnly) in listOf(1L to false, 2L to true)) {

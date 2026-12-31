@@ -321,7 +321,7 @@ internal class M3uSyncer(
                 ctx.ensureActive()
                 val start = SystemClock.elapsedRealtime()
                 val shows = seriesAccumulator.values.toList()
-                val existing = rescueTruncatedKeys(
+                val existing = if (freshSource) seriesHashLookup() else rescueTruncatedKeys(
                     seriesHashLookup(),
                     shows.map { show ->
                         val group = show.group.orEmpty()
