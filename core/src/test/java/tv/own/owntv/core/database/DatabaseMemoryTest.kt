@@ -21,7 +21,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
-import tv.own.owntv.core.player.BoxMemory
 import tv.own.owntv.core.player.MemoryAlarm
 import tv.own.owntv.core.player.MemoryPressure
 import java.util.Collections
@@ -33,7 +32,7 @@ class DatabaseMemoryTest {
 
     /** The app's driver, noting each statement. */
     private val driver = object : SQLiteDriver {
-        private val real = TunedDriver(BundledSQLiteDriver(), cacheKib = 1_000)
+        private val real = WalLimitDriver(BundledSQLiteDriver())
         override fun open(fileName: String): SQLiteConnection {
             val connection = real.open(fileName)
             return object : SQLiteConnection by connection {
@@ -80,14 +79,9 @@ class DatabaseMemoryTest {
     }
 
     @Test
-    fun `only weak boxes get a smaller page cache`() {
-        assertEquals(listOf(1_000, 2_000, null, null), BoxMemory.entries.map(::weakBoxCacheKib))
-    }
-
-    @Test
-    fun `the writer and a reader both have the cache of the box`() = runBlocking {
-        val sql = "PRAGMA cache_size"
-        assertEquals(-1_000L, db.useWriterConnection { c -> c.usePrepared(sql) { it.step(); it.getLong(0) } })
-        assertEquals(-1_000L, db.useReaderConnection { c -> c.usePrepared(sql) { it.step(); it.getLong(0) } })
+    fun `the writer and a reader both have the limit`() = runBlocking {
+        val sql = "PRAGMA journal_size_limit"
+        assertEquals(8L shl 20, db.useWriterConnection { c -> c.usePrepared(sql) { it.step(); it.getLong(0) } })
+        assertEquals(8L shl 20, db.useReaderConnection { c -> c.usePrepared(sql) { it.step(); it.getLong(0) } })
     }
 }

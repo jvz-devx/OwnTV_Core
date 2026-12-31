@@ -11,11 +11,8 @@ import kotlinx.coroutines.SupervisorJob
 import org.koin.android.ext.koin.androidContext
 import org.koin.dsl.module
 import tv.own.owntv.core.database.OwnTVDatabase
-import tv.own.owntv.core.database.ROOMY_CACHE_KIB
-import tv.own.owntv.core.database.TunedDriver
+import tv.own.owntv.core.database.WalLimitDriver
 import tv.own.owntv.core.database.shrinkWhenMemoryIsShort
-import tv.own.owntv.core.database.weakBoxCacheKib
-import tv.own.owntv.core.player.BoxMemory
 
 /**
  * Provides the Room database (WAL journal mode for fast concurrent reads during large imports) and
@@ -28,7 +25,6 @@ import tv.own.owntv.core.player.BoxMemory
  */
 val databaseModule = module {
     single {
-        val weakCacheKib = weakBoxCacheKib(BoxMemory.of(androidContext()))
         Room.databaseBuilder(androidContext(), OwnTVDatabase::class.java, OwnTVDatabase.NAME)
             .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
             // The engine swap: SQLite ships inside the APK. Moving to the driver API and swapping the
@@ -41,7 +37,7 @@ val databaseModule = module {
             //
             // Revert path, if 3.x ever misbehaves on a specific device: change this to
             // AndroidSQLiteDriver(). Nothing else in the codebase knows the difference.
-            .setDriver(TunedDriver(BundledSQLiteDriver(), weakCacheKib))
+            .setDriver(WalLimitDriver(BundledSQLiteDriver()))
             .addMigrations(*OwnTVDatabase.ALL_MIGRATIONS.map(tv.own.owntv.core.database.DatabaseUpgrade::watch).toTypedArray())
             .addCallback(object : RoomDatabase.Callback() {
                 // Self-heal index/FTS drift on every open (no-op when healthy): an interrupted bulk
@@ -66,11 +62,10 @@ val databaseModule = module {
                     //
                     // The page cache is per-connection and defaults to ~2MB. Home alone opens a dozen
                     // profile-scoped queries over the same handful of index pages, and every screen
-                    // after it re-reads them; a negative value is SQLite's "this many KiB" form. A weak box
-                    // has its smaller one already ([TunedDriver]).
+                    // after it re-reads them; a negative value is SQLite's "this many KiB" form.
                     runCatching {
                         connection.execSQL("PRAGMA synchronous=NORMAL")
-                        if (weakCacheKib == null) connection.execSQL("PRAGMA cache_size=-$ROOMY_CACHE_KIB")
+                        connection.execSQL("PRAGMA cache_size=-8000")
                     }
                     // Answered in code rather than by reading a log off a device.
                     // `setJournalMode(WRITE_AHEAD_LOGGING)` is a Support-path builder API and it is
