@@ -76,6 +76,21 @@ class LiveEpgCacheLimitTest {
         }
     }
 
+    @Test
+    fun `an answer with another offset is not used`() = runBlocking<Unit> {
+        insertSource()
+        val channel = ChannelEntity(id = 1, sourceId = 1, name = "C1", streamUrl = "u", remoteId = "1")
+        val asks = listOf<suspend (Int) -> Unit>(
+            { reader.nowNext(channel, SectionCustomizations(), it) },
+            { reader.providerProgrammes(channel, SectionCustomizations(), it) },
+        )
+        for (ask in asks) {
+            asked.clear()
+            for (offset in listOf(0, 0, 60, 60)) ask(offset)
+            assertEquals("once for each offset", listOf("1", "1"), asked.toList())
+        }
+    }
+
     private suspend fun insertSource() =
         db.sourceDao().insert(SourceEntity(id = 1, name = "P", type = SourceType.XTREAM, url = "http://h", username = "u", password = "p", createdAt = 1))
 
