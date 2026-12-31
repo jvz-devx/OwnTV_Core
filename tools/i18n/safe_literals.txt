@@ -3512,6 +3512,7 @@
 1	technical	core/src/main/java/tv/own/owntv/core/parser/XmltvDetails.kt	xmltv_ns
 1	protocol	core/src/main/java/tv/own/owntv/core/parser/XmltvParser.kt	\0
 1	regex	core/src/main/java/tv/own/owntv/core/parser/XmltvParser.kt	</tv\\s*>|<tv\\b[^>]*/>
+1	technical	core/src/main/java/tv/own/owntv/core/parser/XmltvParser.kt	Not enough memory to unpack the XZ guide
 1	protocol	core/src/main/java/tv/own/owntv/core/parser/XmltvParser.kt	Skipping malformed <channel> element
 1	protocol	core/src/main/java/tv/own/owntv/core/parser/XmltvParser.kt	Skipping malformed <programme> element
 1	protocol	core/src/main/java/tv/own/owntv/core/parser/XmltvParser.kt	XmltvParser

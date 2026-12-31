@@ -29,6 +29,7 @@ object XmltvParser {
 
     /** 128 MiB, twice what the largest standard XZ preset (xz -9) needs to unpack. */
     private const val XZ_MEMORY_LIMIT_KIB = 128 * 1024
+    private const val GZIP_BUFFER = 16 * 1024
 
     /**
      * How a feed ended and what it held. [complete] is false when the closing `</tv>` never came: a server
@@ -441,11 +442,27 @@ object XmltvParser {
         val gzipped = n >= 2 && sig[0] == 0x1f.toByte() && sig[1] == 0x8b.toByte()
         val xz = n == XZ_MAGIC.size && sig.contentEquals(XZ_MAGIC)
         return when {
-            gzipped -> GZIPInputStream(pb)
+            // The default of 512 bytes also meant a write to the saved copy for every 512 bytes.
+            gzipped -> GZIPInputStream(pb, GZIP_BUFFER)
             // The memory limit refuses a file that asks for a dictionary no guide needs (xz -9 uses 64 MiB)
             // instead of letting it run the app out of memory.
-            xz -> XZInputStream(pb, XZ_MEMORY_LIMIT_KIB)
+            xz -> RoomForXz(XZInputStream(pb, XZ_MEMORY_LIMIT_KIB))
             else -> pb
+        }
+    }
+
+    /**
+     * A dictionary under the limit can still be more than the heap of a small box has left. That is a
+     * guide this box cannot unpack, so a failed sync, not a crash of the app.
+     */
+    private class RoomForXz(input: InputStream) : FilterInputStream(input) {
+        override fun read(): Int = guarded { super.read() }
+        override fun read(b: ByteArray, off: Int, len: Int): Int = guarded { super.read(b, off, len) }
+
+        private inline fun guarded(read: () -> Int): Int = try {
+            read()
+        } catch (e: OutOfMemoryError) {
+            throw IOException("Not enough memory to unpack the XZ guide", e)
         }
     }
 
