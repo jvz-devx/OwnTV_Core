@@ -27,6 +27,16 @@ object HlsAes {
             doFinal(data)
         }
 
+    /**
+     * The same for the first [length] bytes of [data], written over them; how many are left without the padding.
+     * A cipher promises that both may be one array.
+     */
+    fun decryptInPlace(data: ByteArray, length: Int, key: ByteArray, iv: ByteArray): Int =
+        Cipher.getInstance(TRANSFORMATION).run {
+            init(Cipher.DECRYPT_MODE, SecretKeySpec(key, ALGORITHM), IvParameterSpec(iv))
+            doFinal(data, 0, length, data, 0)
+        }
+
     /** An AES-128 key is exactly this long; anything else is not a key (often an error page). */
     const val KEY_BYTES = 16
     private const val IV_BYTES = 16
