@@ -5,6 +5,7 @@ import androidx.room.useReaderConnection
 import androidx.room.useWriterConnection
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.SQLiteDriver
+import androidx.sqlite.SQLiteStatement
 import androidx.sqlite.execSQL
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -18,10 +19,33 @@ import tv.own.owntv.core.player.MemoryAlarm
  *
  * The limit belongs to a connection and not to the database, so it is set on each one as it opens: Room's own
  * callback only sees the first, and Room does not say which of them writes.
+ *
+ * Its statements are [NamedOnce].
  */
 internal class WalLimitDriver(private val real: SQLiteDriver) : SQLiteDriver by real {
-    override fun open(fileName: String): SQLiteConnection = real.open(fileName).also { connection ->
+    override fun open(fileName: String): SQLiteConnection {
+        val connection = real.open(fileName)
         runCatching { connection.execSQL("PRAGMA journal_size_limit=$WAL_KEPT_BYTES") }
+        return object : SQLiteConnection by connection {
+            override fun prepare(sql: String): SQLiteStatement = NamedOnce(connection.prepare(sql))
+        }
+    }
+}
+
+/**
+ * Asks SQLite for each column name once. Room finds every column by going through the names from the first
+ * one, and SQLite makes a new String per ask: 741 of them to read one playlist.
+ *
+ * Room keeps up to 25 statements per connection and uses them again, so the names stay too. They cannot go
+ * out of date: columns only change in a migration, which runs before Room keeps any statement. Like the
+ * statement itself this is used by one thread at a time.
+ */
+private class NamedOnce(private val real: SQLiteStatement) : SQLiteStatement by real {
+    private var names: Array<String?>? = null
+
+    override fun getColumnName(index: Int): String {
+        val kept = names ?: arrayOfNulls<String>(real.getColumnCount()).also { names = it }
+        return kept.getOrNull(index) ?: real.getColumnName(index).also { kept[index] = it }
     }
 }
 

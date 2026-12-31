@@ -10,8 +10,8 @@ import org.json.JSONObject
 import org.robolectric.RuntimeEnvironment
 import java.io.File
 
-/** An in-memory database for Robolectric tests, on the engine the app ships. */
-fun jvmTestDatabase(driver: SQLiteDriver = BundledSQLiteDriver()): OwnTVDatabase =
+/** An in-memory database for Robolectric tests, on the driver the app ships. */
+fun jvmTestDatabase(driver: SQLiteDriver = WalLimitDriver(BundledSQLiteDriver())): OwnTVDatabase =
     Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(), OwnTVDatabase::class.java)
         .setDriver(driver)
         .allowMainThreadQueries()

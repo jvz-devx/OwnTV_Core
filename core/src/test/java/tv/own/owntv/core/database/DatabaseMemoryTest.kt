@@ -21,6 +21,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import tv.own.owntv.core.database.entity.SourceEntity
+import tv.own.owntv.core.model.SourceType
 import tv.own.owntv.core.player.MemoryAlarm
 import tv.own.owntv.core.player.MemoryPressure
 import java.util.Collections
@@ -29,10 +31,28 @@ import java.util.Collections
 @RunWith(RobolectricTestRunner::class)
 class DatabaseMemoryTest {
     private val asked = Collections.synchronizedList(ArrayList<String>())
+    private val named = Collections.synchronizedList(ArrayList<String>())
+
+    /** SQLite itself, noting each column name it is asked for by a read of the playlists. */
+    private val engine = object : SQLiteDriver {
+        private val real = BundledSQLiteDriver()
+        override fun open(fileName: String): SQLiteConnection {
+            val connection = real.open(fileName)
+            return object : SQLiteConnection by connection {
+                override fun prepare(sql: String): SQLiteStatement {
+                    val statement = connection.prepare(sql)
+                    if (!sql.startsWith("SELECT * FROM sources")) return statement
+                    return object : SQLiteStatement by statement {
+                        override fun getColumnName(index: Int) = statement.getColumnName(index).also { named += it }
+                    }
+                }
+            }
+        }
+    }
 
     /** The app's driver, noting each statement. */
     private val driver = object : SQLiteDriver {
-        private val real = WalLimitDriver(BundledSQLiteDriver())
+        private val real = WalLimitDriver(engine)
         override fun open(fileName: String): SQLiteConnection {
             val connection = real.open(fileName)
             return object : SQLiteConnection by connection {
@@ -76,6 +96,19 @@ class DatabaseMemoryTest {
         }
         job.cancel()
         assertEquals(1L shl 20, db.useReaderConnection { c -> c.usePrepared("SELECT length(b) FROM big") { it.step(); it.getLong(0) } })
+    }
+
+    @Test
+    fun `a statement asks for each column name once and reads every row right`() = runBlocking {
+        val sources = listOf(
+            SourceEntity(id = 1, name = "One", type = SourceType.M3U, url = "http://h/1", epgUrl = "http://h/guide", sortOrder = 4),
+            SourceEntity(id = 2, name = "Two", type = SourceType.XTREAM, url = "http://h/2", username = "u", maxConnections = 3),
+        )
+        sources.forEach { db.sourceDao().insert(it) }
+        // The second read gets the statement of the first one again.
+        assertEquals(sources, sources.map { db.sourceDao().getById(it.id) })
+        assertTrue("sortOrder" in named)
+        assertEquals(named.distinct(), named.toList())
     }
 
     @Test
