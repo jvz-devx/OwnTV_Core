@@ -151,6 +151,33 @@ interface ChannelDao {
     )
     suspend fun channelsForGuide(sourceIds: List<Long>, key: String, limit: Int): List<ChannelEntity>
 
+    /**
+     * What [channelsWithGuide] gives of one folder, or with [withoutGuide] what [channelsForGuide] does: the same
+     * conditions and order, and a condition on the folder. EXISTS asks what their IN asks, for these few channels
+     * only instead of first listing every guide channel.
+     */
+    @Query(
+        "SELECT c.* FROM channels c WHERE c.categoryId = :categoryId AND c.sourceId IN (:sourceIds) " +
+            "AND (:key = '' OR c.nameKey LIKE '%' || :key || '%') " +
+            "AND (:withoutGuide OR (c.epgChannelId IS NOT NULL AND c.epgChannelId != '' AND EXISTS (" +
+            "  SELECT 1 FROM epg_programmes p WHERE p.epgChannelId = LOWER(TRIM(c.epgChannelId)) AND p.sourceId IN (:sourceIds)" +
+            "))) ORDER BY c.number ASC, c.name ASC LIMIT :limit",
+    )
+    suspend fun guideChannelsInFolder(categoryId: Long, sourceIds: List<Long>, key: String, withoutGuide: Boolean, limit: Int): List<ChannelEntity>
+
+    /**
+     * As [guideChannelsInFolder], of the channels [ids], at most a few hundred at a time. The plus keeps SQLite from
+     * walking the whole playlist for them: it then looks them up by id.
+     */
+    @Query(
+        "SELECT c.* FROM channels c WHERE c.id IN (:ids) AND +c.sourceId IN (:sourceIds) " +
+            "AND (:key = '' OR c.nameKey LIKE '%' || :key || '%') " +
+            "AND (:withoutGuide OR (c.epgChannelId IS NOT NULL AND c.epgChannelId != '' AND EXISTS (" +
+            "  SELECT 1 FROM epg_programmes p WHERE p.epgChannelId = LOWER(TRIM(c.epgChannelId)) AND p.sourceId IN (:sourceIds)" +
+            "))) ORDER BY c.number ASC, c.name ASC",
+    )
+    suspend fun guideChannelsByIds(ids: List<Long>, sourceIds: List<Long>, key: String, withoutGuide: Boolean): List<ChannelEntity>
+
     /** Channels matching these remoteIds (Xtream stream ids) — to resolve smart-matched channels in bulk
      *  without loading the whole channel table. */
     @Query("SELECT * FROM channels WHERE sourceId IN (:sourceIds) AND remoteId IN (:remoteIds)")
