@@ -1,5 +1,44 @@
 package tv.own.owntv.core.download
 
+import android.app.ActivityManager
+import android.content.Context
+import tv.own.owntv.core.player.PlayerBudget
+
+/**
+ * How many connections a download may open and how many pieces of 4 MB it may hold, by the memory of the
+ * device. Fewer connections can make a download slower, where a provider limits each of them; fewer pieces
+ * that wait do not. So a television of 2 GB only gives up the second.
+ */
+internal enum class BlockRoom(val connections: Int) {
+    /** 68 MB with all connections open. */
+    PLENTY(ConnectionRamp.MAX_CONNECTIONS),
+    /** 40 MB. */
+    LESS(ConnectionRamp.MAX_CONNECTIONS),
+    /** 24 MB. */
+    LITTLE(4);
+
+    /** How many pieces may be in memory with [open] connections, those still coming in counted too. */
+    fun blocks(open: Int): Int = open + if (this == PLENTY) maxOf(open + 1, WAITING) else WAITING
+
+    companion object {
+        /** Pieces that may wait in memory beyond one per connection, for a slow one ahead of them. */
+        private const val WAITING = 2
+
+        /** Boxes of 1 and 1.5 GB. One of 2 GB reports about 1.9. */
+        private const val LITTLE_BELOW_BYTES = 1_850_000_000L
+
+        fun of(context: Context): BlockRoom {
+            if (!PlayerBudget.of(context).lowSpec) return PLENTY
+            val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+            val memory = ActivityManager.MemoryInfo().also(manager::getMemoryInfo)
+            return ofLowSpec(memory.totalMem, manager.isLowRamDevice)
+        }
+
+        fun ofLowSpec(totalBytes: Long, lowRamDevice: Boolean): BlockRoom =
+            if (lowRamDevice || totalBytes < LITTLE_BELOW_BYTES) LITTLE else LESS
+    }
+}
+
 /**
  * The pieces of one file on their way from the connections to the disk, and the memory they lie in.
  * A piece is 4 MB. With a new array for each, a film of 8 GB made 2,000 of them, all to be cleaned up

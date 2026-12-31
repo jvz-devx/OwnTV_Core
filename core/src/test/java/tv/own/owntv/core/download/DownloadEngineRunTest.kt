@@ -144,7 +144,7 @@ class DownloadEngineRunTest {
             jellyfin = JellyfinClient(context, client),
             downloadServer = DownloadServer(client, DownloadServerProfileStore(context)),
             connectivity = ConnectivityObserver(context),
-        ).apply { fewBlocks = false; rampIntervalMs = 300 }
+        ).apply { blockRoom = BlockRoom.PLENTY; rampIntervalMs = 300 }
     }
 
     private fun run(seconds: Long = 60, onProgress: (DownloadProgress) -> Unit = {}) =
@@ -243,7 +243,7 @@ class DownloadEngineRunTest {
 
     @Test
     fun `a device short of memory opens no more than four connections`() {
-        engine.fewBlocks = true
+        engine.blockRoom = BlockRoom.LITTLE
         film = Random(6).nextBytes(120_000_000)
         val open = Open()
         send = { from, until, out ->
