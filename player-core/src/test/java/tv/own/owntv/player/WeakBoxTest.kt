@@ -6,6 +6,7 @@ import android.graphics.SurfaceTexture
 import android.view.Surface
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
@@ -134,6 +135,45 @@ class WeakBoxTest {
         assertNotSame(first, h.core)
         assertEquals(listOf("http://h/2.mkv"), h.core.loads)
         assertTrue(h.player.isPlaying.value)
+    }
+
+    /** A film was closed, so mpv is warm and idle, and nothing is on the screen. */
+    private fun idleCore(): FakeMpvCore {
+        h.recreateSurface()
+        h.playFilm("http://h/1.mkv"); h.opened()
+        h.player.stop(); h.settle()
+        h.player.detachSurface(); h.settle()
+        return h.core
+    }
+
+    @Test
+    fun `an episode whose link is still being fetched survives critical pressure`() {
+        box(tiny)
+        idleCore()
+        val link = CompletableDeferred<String>()
+        h.player.playEpisodes(listOf(PlaylistItem("", MediaMeta(title = "1"), resolveUrl = { link.await() })), 0)
+        h.settle()
+        critical()
+        assertTrue(h.player.buffering.value)
+        link.complete("http://h/episode.mkv")
+        h.settle()
+        h.recreateSurface()
+        assertEquals("http://h/episode.mkv", h.core.loads.last())
+        h.opened()
+        assertFalse(h.player.buffering.value)
+        assertTrue(h.player.isPlaying.value)
+    }
+
+    @Test
+    fun `an idle mpv goes while the user only browses, on Android 14 and later`() {
+        box(tiny)
+        val core = idleCore()
+        engines.onAppForegrounded()
+        h.advance(6_000)
+        assertFalse(core.destroyed)
+        memory(availMib = 90)
+        h.advance(6_000)
+        assertTrue(core.destroyed)
     }
 
     // --- ExoPlayer live ---

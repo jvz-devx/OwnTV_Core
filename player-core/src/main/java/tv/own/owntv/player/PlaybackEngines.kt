@@ -98,15 +98,20 @@ class PlaybackEngines(
     private fun pressEngines(pressure: MemoryPressure) {
         player.onTrimMemory()
         if (pressure == MemoryPressure.CRITICAL) {
+            // Here as well as in [pressApp]: the film may have been closed after the app was told.
             player.releaseIdleCore()
             livePreview.onMemoryPressure()
             pool.onMemoryPressure()
         }
     }
 
-    /** What is not a stream the user is watching: the silent preview on Home, and whoever listens to [MemoryAlarm]. */
+    /** What is not a stream the user is watching: an mpv left over from a film, the silent preview on Home,
+     *  and whoever listens to [MemoryAlarm]. */
     private fun pressApp(pressure: MemoryPressure) {
-        if (pressure == MemoryPressure.CRITICAL) heroPreview?.onMemoryPressure()
+        if (pressure == MemoryPressure.CRITICAL) {
+            player.releaseIdleCore()
+            heroPreview?.onMemoryPressure()
+        }
         MemoryAlarm.raise(pressure)
     }
 

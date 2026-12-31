@@ -5268,10 +5268,14 @@ class OwnTVPlayer(
      * Critical memory pressure on a weak box: an mpv that plays nothing and has no surface goes away. It is
      * built again by the next film, as after a hard reset. Never without pressure: building it takes the main
      * thread for a moment, which is only worth it when the alternative is being killed.
+     *
+     * A queue item whose link is still being fetched has no address yet and is not idle: [dropCore] ends
+     * everything under way, so its link would arrive for nothing and the spinner would stay.
      */
     fun releaseIdleCore() {
         val budget = playerBudget ?: return
         if (!budget.box.isWeak || !initialized || hasActiveStream || exoActive || surfaceAttached) return
+        if (resolvingQueueGeneration == queueLoadGeneration) return
         android.util.Log.i(TAG, "critical memory pressure: the idle mpv core goes")
         dropCore()
     }
