@@ -4,7 +4,6 @@ import okhttp3.Interceptor
 import okhttp3.Response
 import java.io.IOException
 import java.net.SocketTimeoutException
-import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -92,8 +91,6 @@ class ResponseDeadline(
         private const val ANSWERED = 1
         private const val MISSED = 2
 
-        private val SCHEDULER: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor { r ->
-            Thread(r, "owntv-response-deadline").apply { isDaemon = true }
-        }
+        private val SCHEDULER: ScheduledExecutorService = oneTimer("owntv-response-deadline")
     }
 }

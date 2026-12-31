@@ -1,5 +1,7 @@
 package tv.own.owntv.core.theme
 
+import androidx.compose.runtime.Immutable
+
 /** The font families users can independently apply to the main UI and popup chrome. */
 enum class AppFontFamily {
     LORA,
@@ -49,6 +51,7 @@ object PopupSizeScale {
     fun factor(percent: Int): Float = clamp(percent) / 100f
 }
 
+@Immutable
 data class FontCustomization(
     val sizePercent: Int = UiFontScale.DEFAULT,
     val mainFamily: AppFontFamily = AppFontFamily.PLUS_JAKARTA_SANS,

@@ -1,5 +1,6 @@
 package tv.own.owntv.core.database.entity
 
+import androidx.compose.runtime.Immutable
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -26,6 +27,7 @@ import androidx.room.PrimaryKey
         Index(value = ["profileId", "channelId", "startMs"], unique = true),
     ],
 )
+@Immutable
 data class ReminderEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val profileId: Long,

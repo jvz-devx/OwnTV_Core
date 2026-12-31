@@ -5,6 +5,7 @@ import android.util.Base64
 import android.util.JsonReader
 import android.util.JsonToken
 import android.util.Log
+import androidx.compose.runtime.Immutable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import tv.own.owntv.core.content.EpisodeStills
@@ -118,6 +119,7 @@ sealed interface HlsInconclusiveReason {
 /** Declaration + real probe. [declared] is null when the panel couldn't be reached at all. */
 data class HlsTest(val declared: Boolean?, val probe: HlsProbe)
 /** A schedule row. [programmeId] is the stored programme's id, or 0 for a row only the provider gave. */
+@Immutable
 data class XtEpgEntry(val title: String, val description: String?, val startMs: Long, val stopMs: Long, val programmeId: Long = 0)
 
 /**

@@ -1,5 +1,6 @@
 package tv.own.owntv.core.files
 
+import androidx.compose.runtime.Immutable
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -21,6 +22,7 @@ enum class FilePlaceKind(internal val key: String) {
  * - [FilePlaceKind.WEBDAV]: [server] is the saved server's id, [location] the folder's path inside it
  *   (segments joined by `/`, empty for its top folder).
  */
+@Immutable
 data class FilePlace(
     val kind: FilePlaceKind,
     val location: String,
@@ -37,6 +39,7 @@ data class FilePlace(
 }
 
 /** One profile's added folders, as stored in settings and in a backup. */
+@Immutable
 data class FilePlaces(val places: List<FilePlace> = emptyList()) {
     fun of(kind: FilePlaceKind): List<FilePlace> = places.filter { it.kind == kind }
 

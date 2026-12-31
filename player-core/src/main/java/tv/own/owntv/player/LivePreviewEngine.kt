@@ -4301,9 +4301,7 @@ enum class StreamRoute(
  */
 private object HttpEvictor {
     private val waiting = java.util.concurrent.ConcurrentHashMap.newKeySet<tv.own.owntv.core.network.StreamingHttpClient>()
-    private val thread = java.util.concurrent.Executors.newSingleThreadExecutor { task ->
-        Thread(task, "owntv-http-evict").apply { isDaemon = true }
-    }
+    private val thread = oneThread("owntv-http-evict")
 
     fun evict(pool: tv.own.owntv.core.network.StreamingHttpClient) {
         if (!waiting.add(pool)) return

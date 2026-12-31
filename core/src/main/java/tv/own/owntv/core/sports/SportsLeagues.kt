@@ -1,6 +1,7 @@
 package tv.own.owntv.core.sports
 
 import android.util.Log
+import androidx.compose.runtime.Immutable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -16,6 +17,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 /** A card in the Leagues tab: who leads the table or ranking ([leaderPoints] its points), and the next match. */
+@Immutable
 data class LeagueCard(val league: League, val leader: Team?, val leaderPoints: Int?, val next: Match?)
 
 object LeagueCards {

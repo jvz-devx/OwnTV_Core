@@ -3184,23 +3184,40 @@ class OwnTVPlayer(
         }
     }
 
-    /** Expose bundled UI fonts to libass/fontconfig without shipping duplicate assets. */
-    private fun prepareSubtitleFontsDir(): java.io.File? = runCatching {
-        val dir = java.io.File(context.cacheDir, "subtitle-fonts").apply { mkdirs() }
-        AppFontFamily.entries.forEach { font ->
-            val resource = SubtitleFontAssets.resourceOf(font)
-            if (resource == 0) return@forEach
-            val target = java.io.File(dir, "${font.name.lowercase(Locale.US)}.ttf")
-            if (!target.isFile) {
+    /**
+     * Expose bundled UI fonts to libass/fontconfig without shipping duplicate assets. All of them, also with
+     * the subtitle style off: a film's own styled subtitles can ask for one by its name.
+     *
+     * The copy (about 1 MB, once per install or emptied cache) runs on mpv's worker while the caller builds
+     * the core. libass reads the folder when a subtitle track opens, and every load waits behind this.
+     */
+    private fun prepareSubtitleFontsDir(): java.io.File {
+        val dir = java.io.File(context.cacheDir, "subtitle-fonts")
+        runCatching { mpvExecutor.execute { copySubtitleFonts(dir) } }
+        return dir
+    }
+
+    private fun copySubtitleFonts(dir: java.io.File) {
+        runCatching {
+            dir.mkdirs()
+            AppFontFamily.entries.forEach { font ->
+                val resource = SubtitleFontAssets.resourceOf(font)
+                if (resource == 0) return@forEach
+                val target = java.io.File(dir, "${font.name.lowercase(Locale.US)}.ttf")
                 context.resources.openRawResource(resource).use { input ->
-                    target.outputStream().use { output -> input.copyTo(output) }
+                    // A resource stream just opened tells its whole length. A font of another length is half a
+                    // copy, from a box switched off at the wrong moment or an older version, and is replaced.
+                    if (target.length() == input.available().toLong()) return@forEach
+                    // Written beside the folder first, so an app killed halfway leaves no half font in it.
+                    val part = java.io.File(context.cacheDir, target.name)
+                    part.outputStream().use { output -> input.copyTo(output) }
+                    part.renameTo(target)
                 }
             }
+        }.onFailure {
+            android.util.Log.w(TAG, "Could not prepare subtitle fonts: ${it.message}")
         }
-        dir
-    }.onFailure {
-        android.util.Log.w(TAG, "Could not prepare subtitle fonts: ${it.message}")
-    }.getOrNull()
+    }
 
     /** [audioItem]: the item about to load is audio, which may start the core before any surface exists. */
     private fun ensureInit(audioItem: Boolean = currentMetaSnapshot().isAudioItem) {
@@ -3209,7 +3226,7 @@ class OwnTVPlayer(
         android.util.Log.i(TAG, "PlayerBudget: $budget")
         val subtitleFontsDir = prepareSubtitleFontsDir()
         mpv = mpvFactory(context)?.apply {
-            subtitleFontsDir?.let { setOptionString("sub-fonts-dir", it.absolutePath) }
+            setOptionString("sub-fonts-dir", subtitleFontsDir.absolutePath)
             // An audio item can start the core before any SurfaceView exists, and the direct video
             // output cannot initialise without a native window, so audio starts on no video output.
             setOptionString("vo", if (audioItem) "null" else if (useDirect()) "mediacodec_embed" else "gpu")

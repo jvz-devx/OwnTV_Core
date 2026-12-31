@@ -2,6 +2,7 @@ package tv.own.owntv.player
 
 import android.content.res.Resources
 import androidx.annotation.StringRes
+import androidx.compose.runtime.Immutable
 import androidx.core.os.ConfigurationCompat
 import java.text.NumberFormat
 import java.util.Locale
@@ -23,6 +24,7 @@ enum class DecoderKind { HARDWARE, SOFTWARE, NAMED }
 
 enum class AudioOutputKind { PASSTHROUGH, DECODED_IN_APP, PCM }
 
+@Immutable
 sealed interface StreamInfoValue {
     data class Engine(val engine: StreamEngine, val mode: StreamEngineMode = StreamEngineMode.NORMAL) : StreamInfoValue
     data class Format(val name: String) : StreamInfoValue
@@ -76,6 +78,7 @@ sealed interface StreamInfoValue {
     data class Raw(val text: String) : StreamInfoValue
 }
 
+@Immutable
 data class StreamInfoRow(val label: StreamInfoLabel, val value: StreamInfoValue)
 
 /** The translated name of the row — "Video", "Decoder", "Live buffer". */

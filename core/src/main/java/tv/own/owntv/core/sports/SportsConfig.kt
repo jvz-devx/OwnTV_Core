@@ -1,5 +1,6 @@
 package tv.own.owntv.core.sports
 
+import androidx.compose.runtime.Immutable
 import org.json.JSONArray
 import org.json.JSONObject
 import tv.own.owntv.core.settings.SettingsImportRules
@@ -67,6 +68,7 @@ data class GoalAlerts(
  * first changes it: until then the app's own language is ranked first ([preferredLanguages]). Every read goes through [SettingsImportRules], so a value from another
  * build or a hand-edited backup can never be out of range.
  */
+@Immutable
 data class SportsConfig(
     /** A List, not a Set: a Set equals itself in any order, so a reorder alone never reached anyone. */
     val leagues: List<String> = emptyList(),

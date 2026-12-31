@@ -1,5 +1,6 @@
 package tv.own.owntv.core.database.entity
 
+import androidx.compose.runtime.Immutable
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -49,6 +50,7 @@ import tv.own.owntv.core.parser.EpgDetails
         Index(value = ["profileId", "channelId", "programmeStartMs"], unique = true),
     ],
 )
+@Immutable
 data class RecordingEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val profileId: Long,

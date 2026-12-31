@@ -6,11 +6,11 @@ import android.content.Context
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import androidx.compose.runtime.Immutable
 import org.json.JSONArray
 import org.json.JSONObject
 import tv.own.owntv.core.network.HttpClient
 import java.io.File
-import java.util.concurrent.Executors
 
 /**
  * Small rolling on-disk history of playback failures (last [MAX] entries), so a user who dismissed
@@ -44,6 +44,7 @@ object PlaybackErrorLog {
         }
     }
 
+    @Immutable
     data class Entry(
         val atMs: Long,
         val engine: String,
@@ -111,7 +112,7 @@ object PlaybackErrorLog {
 
     private const val TAG = "PlaybackErrorLog"
 
-    private val io = Executors.newSingleThreadExecutor { r -> Thread(r, "owntv-errorlog").apply { isDaemon = true } }
+    private val io = oneThread("owntv-errorlog")
 
     private fun file(context: Context) = File(context.filesDir, FILE_NAME)
 

@@ -1,5 +1,7 @@
 package tv.own.owntv.core.sports
 
+import androidx.compose.runtime.Immutable
+
 /**
  * The "Watch live" filter. Empty [languages], [countries] or [sourceIds] means any.
  * A language is an upper-case ISO 639-1 code, [UNKNOWN] for a channel whose name carries none; a
@@ -8,6 +10,7 @@ package tv.own.owntv.core.sports
  * most names carry no quality tag, and a guess must not empty the list. [strict] decides what a
  * channel that fails the filter does: hidden when on, listed after the passing ones when off.
  */
+@Immutable
 data class WatchFilter(
     val languages: Set<String> = emptySet(),
     val countries: Set<String> = emptySet(),

@@ -1,5 +1,7 @@
 package tv.own.owntv.core.sports.model
 
+import androidx.compose.runtime.Immutable
+
 /** One row of a match's Stats tab: [home] and [away] as ESPN shows them ("47.6", "20"). */
 data class StatLine(val name: String, val label: String, val home: String, val away: String)
 
@@ -23,6 +25,7 @@ data class FormGame(val startMs: Long, val result: String, val opponent: String,
  * Everything the match page shows beyond the board's card: the timeline, the stats, the line-ups, and
  * each side's last games by team id ([form]; ESPN gives no head-to-head).
  */
+@Immutable
 data class MatchSummary(
     val match: Match,
     val timeline: List<MatchEvent>,
@@ -31,6 +34,7 @@ data class MatchSummary(
     val form: Map<String, List<FormGame>> = emptyMap(),
 )
 
+@Immutable
 data class StandingsRow(
     val rank: Int,
     val team: Team,
@@ -53,6 +57,7 @@ data class StandingsRow(
 /** A league table; [name] is a conference or group ("Eastern Conference"), or the league's own name. */
 data class StandingsGroup(val name: String, val rows: List<StandingsRow>)
 
+@Immutable
 data class StandingsTable(val leagueKey: String, val groups: List<StandingsGroup>) {
     val sport: Sport? get() = Sport.ofPath(leagueKey.substringBefore('/'))
 }
@@ -61,6 +66,7 @@ data class StandingsTable(val leagueKey: String, val groups: List<StandingsGroup
  * One place in a ranking, where a table's won/drawn/lost has no meaning: a driver, an F1 constructor,
  * a tennis player. [team] is the athlete (with [Team.country]) or the constructor.
  */
+@Immutable
 data class RankingRow(val rank: Int, val team: Team, val points: Int)
 
 /** Which ranking a [RankingGroup] is, so each app can name its tab in the user's language. */

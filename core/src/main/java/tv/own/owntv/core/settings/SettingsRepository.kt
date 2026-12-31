@@ -1,6 +1,7 @@
 package tv.own.owntv.core.settings
 
 import android.content.Context
+import androidx.compose.runtime.Immutable
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
@@ -54,6 +55,7 @@ enum class StartupMode {
     HOME, LAST_CHANNEL, LAST_CHANNEL_GUIDE, LAST_CHANNEL_LIVE, FAVORITES, SPECIFIC_CHANNEL
 }
 
+@Immutable
 data class StartupChannelRef(
     val sourceId: Long,
     val remoteId: String?,
@@ -104,6 +106,7 @@ enum class PlaylistAutoRefresh(val thresholdMs: Long? = null) {
  * uses. Stored as one string per source so nothing else — backup, restore, the companion form — has to
  * learn about a second value: `"OFF"`, `"HOURS_6"`, or `"MANUAL:14"`.
  */
+@Immutable
 data class PlaylistRefresh(
     val mode: PlaylistAutoRefresh = PlaylistAutoRefresh.OFF,
     val manualDays: Int = DEFAULT_MANUAL_DAYS,
@@ -186,6 +189,7 @@ enum class EpgAutoRefresh(val thresholdMs: Long? = null) {
  * Stored as one string per source, so backup, restore and the pickers need learn nothing about a
  * second value: `"OFF"`, `"HOURS_48"`, or `"MANUAL:10"`.
  */
+@Immutable
 data class EpgRefresh(
     val mode: EpgAutoRefresh = EpgAutoRefresh.OFF,
     val manualDays: Int = PlaylistRefresh.DEFAULT_MANUAL_DAYS,

@@ -1,6 +1,7 @@
 package tv.own.owntv.core.sports
 
 import android.util.Log
+import androidx.compose.runtime.Immutable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -50,6 +51,7 @@ sealed interface CalendarStatus {
  * [seasonStart] is the earliest season start among the leagues shown (null: not known yet, or cricket,
  * which has no season), so the screen can stop its arrows there.
  */
+@Immutable
 data class CalendarMonth(
     val month: YearMonth,
     val days: Map<LocalDate, List<Match>>,
