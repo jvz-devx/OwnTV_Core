@@ -86,21 +86,33 @@ class LockedFlowsTest {
     }
 
     @Test
-    fun theSameRecordingsSentAgainDoNotReadTheirCategoriesAgain() {
+    fun aListReadsTheCategoryOfEachChannelOnce() {
         val asked = mutableListOf<Long>()
-        val rows = MutableStateFlow(listOf(recording(1, channelId = 1), recording(2, channelId = 1), recording(3, channelId = 3)))
+        val rows = listOf(recording(1, channelId = 1), recording(2, channelId = 1), recording(3, channelId = 3))
         sealed.value = setOf(20)
-        val lists = rows.withoutSealed(sealed, MutableStateFlow(true)) { asked += it; channelCategory(it) }.values()
-        repeat(5) { n -> rows.value = rows.value.map { it.copy(bytes = n + 1L) } }
-        assertEquals("each channel once, while only the byte count changes", listOf(1L, 3L), asked)
+        val lists = flowOf(rows).withoutSealed(sealed, MutableStateFlow(true)) { asked += it; channelCategory(it) }.values()
+        assertEquals(listOf(1L, 3L), asked)
         assertEquals(listOf(1L, 2L), lists.last().map { it.id })
-        assertEquals(5L, lists.last().first().bytes)
+    }
 
+    @Test
+    fun aRecordingGoesWithItsChannelIntoALockedCategoryWhenTheListComesAgain() {
+        val rows = MutableStateFlow(listOf(recording(1, channelId = 1)))
+        var category: ItemCategory = ItemCategory.Found(20)
         sealed.value = setOf(10)
-        assertEquals("another lock: read again", listOf(1L, 3L, 1L, 3L), asked)
-        assertEquals(listOf(3L), lists.last().map { it.id })
-        rows.value = rows.value + recording(4, channelId = 4)
-        assertEquals("another channel: read again", listOf(1L, 3L, 4L), asked.drop(4))
+        val lists = rows.withoutSealed(sealed, MutableStateFlow(true)) { category }.values()
+        assertEquals(listOf(1L), lists.last().map { it.id })
+
+        category = ItemCategory.Found(10)
+        rows.value = rows.value.map { it.copy(bytes = 1) }
+        assertEquals("moved to a locked category", emptyList<Long>(), lists.last().map { it.id })
+
+        category = ItemCategory.Found(20)
+        rows.value = rows.value.map { it.copy(bytes = 2) }
+        assertEquals(listOf(1L), lists.last().map { it.id })
+        category = ItemCategory.Unresolved
+        rows.value = rows.value.map { it.copy(bytes = 3) }
+        assertEquals("the channel is gone", emptyList<Long>(), lists.last().map { it.id })
     }
 
     private fun reminder(id: Long, profileId: Long, channelId: Long) = ReminderEntity(
