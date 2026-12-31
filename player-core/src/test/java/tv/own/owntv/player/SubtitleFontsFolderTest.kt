@@ -49,4 +49,23 @@ class SubtitleFontsFolderTest {
         assertEquals(listOf("lora.ttf"), folder.list()!!.toList())
         assertFalse("a half-written copy was left", File(h.app.cacheDir, "lora.ttf").exists())
     }
+
+    @Test
+    fun `half a font from before is replaced and a whole one is not copied again`() {
+        val h = MpvHarness(attachInitially = false)
+        val wanted = h.app.resources.openRawResource(tv.own.owntv.core.R.font.lora_variable).use { it.readBytes() }
+        val folder = File(h.app.cacheDir, "subtitle-fonts").apply { mkdirs() }
+        val half = File(folder, "lora.ttf").apply { writeBytes(wanted.copyOf(wanted.size / 2)) }
+        // Whole by its length; its own content shows whether it was written again.
+        val whole = File(folder, "poppins.ttf").apply { writeBytes(ByteArray(wanted.size)) }
+        SubtitleFontAssets.resourceOf = { font ->
+            if (font == AppFontFamily.LORA || font == AppFontFamily.POPPINS) tv.own.owntv.core.R.font.lora_variable else 0
+        }
+        h.recreateSurface()
+        h.playLive("http://panel.example/live/u/p/1.ts")
+        repeat(50) { if (!h.core.opened()) h.settle() }
+        assertTrue(h.core.opened())
+        assertArrayEquals(wanted, half.readBytes())
+        assertArrayEquals(ByteArray(wanted.size), whole.readBytes())
+    }
 }

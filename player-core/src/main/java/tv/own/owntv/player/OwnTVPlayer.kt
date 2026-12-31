@@ -3204,12 +3204,13 @@ class OwnTVPlayer(
                 val resource = SubtitleFontAssets.resourceOf(font)
                 if (resource == 0) return@forEach
                 val target = java.io.File(dir, "${font.name.lowercase(Locale.US)}.ttf")
-                if (!target.isFile) {
-                    // Written beside the folder first: an app killed halfway would leave half a font for good.
+                context.resources.openRawResource(resource).use { input ->
+                    // A resource stream just opened tells its whole length. A font of another length is half a
+                    // copy, from a box switched off at the wrong moment or an older version, and is replaced.
+                    if (target.length() == input.available().toLong()) return@forEach
+                    // Written beside the folder first, so an app killed halfway leaves no half font in it.
                     val part = java.io.File(context.cacheDir, target.name)
-                    context.resources.openRawResource(resource).use { input ->
-                        part.outputStream().use { output -> input.copyTo(output) }
-                    }
+                    part.outputStream().use { output -> input.copyTo(output) }
                     part.renameTo(target)
                 }
             }
