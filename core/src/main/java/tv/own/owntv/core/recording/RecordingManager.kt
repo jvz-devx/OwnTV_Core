@@ -28,6 +28,8 @@ import tv.own.owntv.core.live.StreamGrant
 import tv.own.owntv.core.live.StreamPurpose
 import tv.own.owntv.core.live.connectionBudget
 import tv.own.owntv.core.database.dao.SourceDao
+import tv.own.owntv.core.database.dao.observeListed
+import tv.own.owntv.core.database.dao.observeRulesListed
 import tv.own.owntv.core.live.OpenStreamRegistry
 import tv.own.owntv.core.model.RecordingFailure
 import tv.own.owntv.core.model.RecordingStatus
@@ -97,7 +99,8 @@ class RecordingManager(
         )
     }
 
-    fun observe(profileId: Long): Flow<List<RecordingEntity>> = recordingDao.observeForProfile(profileId)
+    /** The same rows come again when a sync moves one of their channels, so a lock is looked at again. */
+    fun observe(profileId: Long): Flow<List<RecordingEntity>> = recordingDao.observeListed(profileId)
 
     /** Everything currently being written, for the pill and the player's REC indicator. */
     fun observeRunning(): Flow<List<RecordingEntity>> = recordingDao.observeRunning()
@@ -279,7 +282,7 @@ class RecordingManager(
      * Recordings list — the one place a rule can be stopped without finding a showing in the guide.
      */
     fun observeSeriesRecordings(profileId: Long): Flow<List<SeriesRecording>> =
-        observeRules(profileId).map { rules ->
+        recordingDao.observeRulesListed(profileId).map { rules ->
             rules.filter { it.enabled }.map { SeriesRecording(it, channelDao.getById(it.channelId)?.displayLogoUrl) }
         }
 

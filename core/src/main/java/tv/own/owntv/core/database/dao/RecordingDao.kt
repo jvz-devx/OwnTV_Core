@@ -2,15 +2,24 @@ package tv.own.owntv.core.database.dao
 
 import androidx.room.Dao
 import androidx.room.Delete
+import androidx.room.Embedded
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import tv.own.owntv.core.database.entity.RecordingEntity
 import tv.own.owntv.core.database.entity.RecordingRuleEntity
 import tv.own.owntv.core.model.RecordingFailure
 import tv.own.owntv.core.model.RecordingStatus
+
+/** A recording with what its channel is filed under now. [listedId] is null when that channel is gone. */
+data class ListedRecording(@Embedded val recording: RecordingEntity, val listedId: Long?, val listedIn: Long?)
+
+/** The same for a standing rule. */
+data class ListedRecordingRule(@Embedded val rule: RecordingRuleEntity, val listedId: Long?, val listedIn: Long?)
 
 /**
  * Live recordings and the standing rules that create them, per profile.
@@ -35,6 +44,13 @@ interface RecordingDao {
     /** Newest first — the Recordings screen groups these itself rather than asking four times. */
     @Query("SELECT * FROM recordings WHERE profileId = :profileId ORDER BY startMs DESC")
     fun observeForProfile(profileId: Long): Flow<List<RecordingEntity>>
+
+    /** [observeForProfile] that also watches the channels. Use [observeListed]: this one comes with every write of a sync. */
+    @Query(
+        "SELECT r.*, c.id AS listedId, c.categoryId AS listedIn FROM recordings r " +
+            "LEFT JOIN channels c ON c.id = r.channelId WHERE r.profileId = :profileId ORDER BY r.startMs DESC",
+    )
+    fun observeWithChannels(profileId: Long): Flow<List<ListedRecording>>
 
     /** What the pill and the REC indicator watch. */
     @Query("SELECT * FROM recordings WHERE status = 'RECORDING' ORDER BY startMs ASC")
@@ -160,6 +176,13 @@ interface RecordingDao {
     @Query("SELECT * FROM recording_rules WHERE profileId = :profileId ORDER BY title ASC")
     fun observeRules(profileId: Long): Flow<List<RecordingRuleEntity>>
 
+    /** [observeRules] that also watches the channels. Use [observeRulesListed]. */
+    @Query(
+        "SELECT r.*, c.id AS listedId, c.categoryId AS listedIn FROM recording_rules r " +
+            "LEFT JOIN channels c ON c.id = r.channelId WHERE r.profileId = :profileId ORDER BY r.title ASC",
+    )
+    fun observeRulesWithChannels(profileId: Long): Flow<List<ListedRecordingRule>>
+
     /** Every enabled rule, across profiles — what the guide refresh walks. */
     @Query("SELECT * FROM recording_rules WHERE enabled = 1")
     suspend fun enabledRules(): List<RecordingRuleEntity>
@@ -167,3 +190,15 @@ interface RecordingDao {
     @Query("SELECT * FROM recording_rules WHERE profileId = :profileId AND channelId = :channelId AND titleKey = :titleKey")
     suspend fun findRule(profileId: Long, channelId: Long, titleKey: String): RecordingRuleEntity?
 }
+
+/**
+ * [RecordingDao.observeForProfile], and the same rows once more when a sync files one of their channels under
+ * another category or takes it away: a lock can hide the recording from then on. Nothing else a sync writes
+ * gives a new list.
+ */
+fun RecordingDao.observeListed(profileId: Long): Flow<List<RecordingEntity>> =
+    observeWithChannels(profileId).distinctUntilChanged().map { rows -> rows.map { it.recording } }
+
+/** [RecordingDao.observeRules] in the same way. */
+fun RecordingDao.observeRulesListed(profileId: Long): Flow<List<RecordingRuleEntity>> =
+    observeRulesWithChannels(profileId).distinctUntilChanged().map { rows -> rows.map { it.rule } }
