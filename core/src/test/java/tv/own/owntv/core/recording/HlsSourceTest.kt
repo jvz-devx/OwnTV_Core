@@ -49,6 +49,7 @@ class HlsSourceTest {
                 is String -> answer.toByteArray().toResponseBody()
                 is ByteArray -> answer.toResponseBody()
                 is Broken -> answer.body()
+                is Unsaid -> answer.body()
                 else -> ByteArray(0).toResponseBody()
             }
             Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
@@ -145,6 +146,79 @@ class HlsSourceTest {
         val archive = Saved()
         connect(Provider("live.m3u8" to listOf(list(1, "a", "b", "c", "d", "e"), null), *all), HlsPosition(), archive, archive = true)
         assertEquals("a;b;c;d;e;", archive.text)
+    }
+
+    private val key = ByteArray(16) { (it * 7).toByte() }
+
+    private fun sealed(clear: ByteArray, sequence: Long): ByteArray = javax.crypto.Cipher.getInstance("AES/CBC/PKCS5Padding").run {
+        init(
+            javax.crypto.Cipher.ENCRYPT_MODE, javax.crypto.spec.SecretKeySpec(key, "AES"),
+            javax.crypto.spec.IvParameterSpec(java.nio.ByteBuffer.allocate(16).putLong(0L).putLong(sequence).array()),
+        )
+        doFinal(clear)
+    }
+
+    /** The length of the body is not said. */
+    private class Unsaid(val bytes: ByteArray) {
+        fun body(): ResponseBody = object : ResponseBody() {
+            override fun contentType(): MediaType? = null
+            override fun contentLength() = -1L
+            override fun source(): BufferedSource = Buffer().write(bytes)
+        }
+    }
+
+    private fun sealedList(count: Int) = "#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXT-X-MEDIA-SEQUENCE:1\n#EXT-X-KEY:METHOD=AES-128,URI=\"key\"\n" +
+        (1..count).joinToString("") { "#EXTINF:4,\ns$it\n" } + "#EXT-X-ENDLIST\n"
+
+    @Test
+    fun `encrypted segments of every size come out as they were`() = runTest {
+        val random = java.util.Random(3)
+        // Growing, shrinking, on the block and beside it, larger than one read and than the first buffer.
+        val clear = listOf(1, 15, 16, 17, 65_536, 900_000, 40, 1_300_000, 1_299_999, 2_600_000, 188)
+            .map { ByteArray(it).also(random::nextBytes) }
+        for (said in listOf(true, false)) {
+            val answers = clear.mapIndexed { i, bytes -> "s${i + 1}" to listOf<Any?>(sealed(bytes, i + 1L).let { if (said) it else Unsaid(it) }) }
+            val saved = Saved()
+            val end = connect(Provider("live.m3u8" to listOf(sealedList(clear.size)), "key" to listOf(key), *answers.toTypedArray()), HlsPosition(), saved)
+            assertEquals(null, end)
+            org.junit.Assert.assertArrayEquals(clear.fold(ByteArray(0)) { all, bytes -> all + bytes }, saved.main.toByteArray())
+        }
+    }
+
+    @Test
+    fun `nothing of an encrypted segment is saved with a wrong key or a missing end`() = runTest {
+        val clear = ByteArray(200_000).also(java.util.Random(4)::nextBytes)
+        val good = sealed(clear, 1)
+        for (bad in listOf(sealed(clear, 1).also { it[it.size - 1] = (it.last() + 1).toByte() }, good.copyOf(good.size - 5))) {
+            val saved = Saved()
+            val end = connect(Provider("live.m3u8" to listOf(sealedList(1)), "key" to listOf(key), "s1" to listOf(bad)), HlsPosition(), saved)
+            assertTrue("$end", end is HlsDropped)
+            assertEquals(0, saved.main.size())
+        }
+    }
+
+    @Test
+    fun `encrypted segments share one buffer`() = runTest {
+        val clear = ByteArray(4_000_000)
+        val answers = (1..10).map { "s$it" to listOf<Any?>(sealed(clear, it.toLong())) }
+        val provider = Provider("live.m3u8" to listOf(sealedList(10)), "key" to listOf(key), *answers.toTypedArray())
+        val nowhere = object : HlsSink by Saved() {
+            override fun write(track: HlsTrack, bytes: ByteArray, offset: Int, length: Int) = Unit
+        }
+        val allocated = tv.own.owntv.core.allocatedBy { connect(provider, HlsPosition(), nowhere) }
+        // The provider of this test copies each answer once; three more copies were made of every segment.
+        assertTrue("$allocated", allocated < 10L * clear.size * 5 / 4)
+    }
+
+    @Test
+    fun `clear segments share one buffer`() = runTest {
+        val names = (1..200).map { "s$it" }.toTypedArray()
+        val provider = Provider("live.m3u8" to listOf(list(1, *names, end = true)), *names.map { it to listOf<Any?>(ByteArray(2_000)) }.toTypedArray())
+        val saved = object : HlsSink by Saved() {
+            override fun write(track: HlsTrack, bytes: ByteArray, offset: Int, length: Int) = Unit
+        }
+        val allocated = tv.own.owntv.core.allocatedBy { connect(provider, HlsPosition(), saved) }
+        assertTrue("$allocated", allocated < 200 * 32 * 1024)
     }
 
     @Test

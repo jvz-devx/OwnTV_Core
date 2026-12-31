@@ -16,7 +16,7 @@ class TimeshiftRulesTest {
         // Ten 2-minute pieces = 20 min; window 15 min: dropping two leaves 16 min, a third would leave 14.
         val durations = List(10) { 120_000L }
         val sizes = List(10) { 100 * mb }
-        assertEquals(2, TimeshiftRules.piecesToDrop(durations, sizes, windowMs = 15 * 60_000L, usableBytes = 50 * gb))
+        assertEquals(2, TimeshiftRules.piecesToDrop(durations.size, durations::get, sizes::get, windowMs = 15 * 60_000L, usableBytes = 50 * gb))
     }
 
     @Test
@@ -24,15 +24,15 @@ class TimeshiftRulesTest {
         val durations = List(10) { 60_000L }
         val sizes = List(10) { 100 * mb }
         // 800 MB free: needs 224 MB more -> three pieces of 100 MB.
-        assertEquals(3, TimeshiftRules.piecesToDrop(durations, sizes, windowMs = 60 * 60_000L, usableBytes = 800 * mb))
+        assertEquals(3, TimeshiftRules.piecesToDrop(durations.size, durations::get, sizes::get, windowMs = 60 * 60_000L, usableBytes = 800 * mb))
     }
 
     @Test
     fun `never drops the newest pieces, whatever the space`() {
         val durations = List(5) { 60_000L }
         val sizes = List(5) { 100 * mb }
-        assertEquals(2, TimeshiftRules.piecesToDrop(durations, sizes, windowMs = 60 * 60_000L, usableBytes = 0))
-        assertEquals(0, TimeshiftRules.piecesToDrop(List(2) { 60_000L }, List(2) { mb }, 1_000L, 0))
+        assertEquals(2, TimeshiftRules.piecesToDrop(durations.size, durations::get, sizes::get, windowMs = 60 * 60_000L, usableBytes = 0))
+        assertEquals(0, TimeshiftRules.piecesToDrop(2, { 60_000L }, { mb }, 1_000L, 0))
     }
 
     @Test

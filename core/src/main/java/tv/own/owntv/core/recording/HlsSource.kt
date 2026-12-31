@@ -4,10 +4,12 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import okhttp3.Response
+import okhttp3.ResponseBody
 import tv.own.owntv.core.timeshift.HlsMaster
 import tv.own.owntv.core.timeshift.TsAudioJoiner
 import tv.own.owntv.core.timeshift.resolveSegmentUrl
 import java.io.ByteArrayInputStream
+import java.io.EOFException
 import java.io.InputStream
 
 /** The connection broke or gave nothing usable: worth connecting again. */
@@ -173,6 +175,11 @@ internal class HlsSource(
     private var soundOffset: Long? = null
     private var silentSegments = 0
     private var firstCycle = true
+
+    /** One for every segment. A sink is only lent it: what it keeps, it copies. */
+    private val readBuffer = ByteArray(READ_BYTES)
+    /** A whole AES-128 segment, decrypted where it lies. Kept for the next one, which is about as large. */
+    private var sealed = ByteArray(0)
 
     /** The segments are fragmented MP4. Known after [open]. */
     val fragmented: Boolean get() = main.playlist.fragmented
@@ -384,15 +391,14 @@ internal class HlsSource(
             if (HlsMediaPlaylist.isPlaylistBody(response.peekBody(PEEK_BYTES).bytes())) {
                 throw HlsDropped("a segment is a playlist")
             }
-            val input = if (key == null) response.body.byteStream()
-                else ByteArrayInputStream(decrypt(response.body.bytes(), key, segment))
+            val input = if (key == null) response.body.byteStream() else decrypted(response.body, key, segment)
             var taken = resumed?.bytes ?: 0L
-            input.discard(taken)
+            input.discard(taken, readBuffer)
             var complete = false
             sink.begin(track.kind, segment, resumed != null)
             try {
                 if (joiner != null && resumed == null) startJoin(joiner, segment, audio)
-                val buffer = ByteArray(READ_BYTES)
+                val buffer = readBuffer
                 while (true) {
                     currentCoroutineContext().ensureActive()
                     val n = input.read(buffer)
@@ -419,16 +425,6 @@ internal class HlsSource(
         track.position.done(segment.sequence)
     }
 
-    private fun InputStream.discard(count: Long) {
-        val buffer = ByteArray(READ_BYTES)
-        var left = count
-        while (left > 0) {
-            val n = read(buffer, 0, minOf(left, buffer.size.toLong()).toInt())
-            if (n < 0) return
-            left -= n
-        }
-    }
-
     // --- Requests ----------------------------------------------------------------------------------
 
     private fun fetch(url: String): Page = call(url).use { response ->
@@ -451,9 +447,48 @@ internal class HlsSource(
     /** A wrong key fails the padding check rather than saving noise. */
     private fun decrypt(bytes: ByteArray, key: ByteArray, segment: HlsMediaPlaylist.Segment): ByteArray =
         runCatching { HlsAes.decrypt(bytes, key, HlsAes.ivFor(segment)) }
-            .getOrElse { throw HlsDropped("an AES-128 segment would not decrypt") }
+            .getOrElse { throw HlsDropped(WOULD_NOT_DECRYPT) }
+
+    /**
+     * An AES-128 segment. Read whole before any of it is given out: only its last block says whether the key
+     * was right. Of a 4K channel that is 10 MB and more every few seconds, so there is one array for it.
+     */
+    private fun decrypted(body: ResponseBody, key: ByteArray, segment: HlsMediaPlaylist.Segment): InputStream {
+        val length = readSealed(body)
+        val clear = runCatching { HlsAes.decryptInPlace(sealed, length, key, HlsAes.ivFor(segment)) }
+            .getOrElse { throw HlsDropped(WOULD_NOT_DECRYPT) }
+        return ByteArrayInputStream(sealed, 0, clear)
+    }
+
+    /** Fills [sealed] with all of [body]; how much that was. */
+    private fun readSealed(body: ResponseBody): Int {
+        val declared = body.contentLength()
+        val wanted = declared.coerceIn(0, MAX_TRUSTED_BYTES).toInt()
+        if (sealed.size <= wanted) {
+            sealed = ByteArray(0) // so that the old one can go before the new one is made
+            // Some more than asked for, or every segment a little larger than the last would need another array.
+            sealed = ByteArray(maxOf(wanted + wanted / 8, SEALED_STEP_BYTES))
+        }
+        val source = body.source()
+        var length = 0
+        while (true) {
+            if (length == sealed.size) sealed = sealed.copyOf(length + maxOf(length / 2, SEALED_STEP_BYTES))
+            val n = source.read(sealed, length, sealed.size - length)
+            if (n < 0) break
+            length += n
+        }
+        if (declared >= 0 && declared != length.toLong()) throw EOFException() // broken off, as OkHttp says it too
+        return length
+    }
 
     private companion object {
+        const val WOULD_NOT_DECRYPT = "an AES-128 segment would not decrypt"
+
+        /** The first room for a segment whose length is not said, and the least it grows by. */
+        const val SEALED_STEP_BYTES = 512 * 1024
+        /** A longer one than this gets its room as it comes, not because the provider says so. */
+        const val MAX_TRUSTED_BYTES = 32L * 1024 * 1024
+
         const val PEEK_BYTES = 1024L
         const val READ_BYTES = 64 * 1024
 
@@ -466,6 +501,16 @@ internal class HlsSource(
         const val STALL_TARGETS = 4
         const val STALL_MIN_MS = 15_000L
         const val STALL_MAX_MS = 60_000L
+    }
+}
+
+/** Reads [count] bytes away, by way of [buffer]. */
+internal fun InputStream.discard(count: Long, buffer: ByteArray) {
+    var left = count
+    while (left > 0) {
+        val n = read(buffer, 0, minOf(left, buffer.size.toLong()).toInt())
+        if (n < 0) return
+        left -= n
     }
 }
 

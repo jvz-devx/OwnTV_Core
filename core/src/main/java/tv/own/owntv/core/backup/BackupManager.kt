@@ -325,13 +325,8 @@ class BackupManager(
 
             if (!folder.exists()) folder.mkdirs()
             val target = File(folder, BACKUP_FILENAME)
-            val path = writeAtomically(
-                target,
-                BackupContainer.pack(
-                    BackupContainer.Payload(root.toString(2), wallpaper, subtitleFiles, avatarFiles),
-                    backupPassword,
-                ),
-            )
+            val payload = BackupContainer.Payload(root.toString(2), wallpaper, subtitleFiles, avatarFiles)
+            val path = writeAtomically(target) { BackupContainer.pack(payload, backupPassword, it) }
             // Recorded here and nowhere else: after the atomic rename, so a throw anywhere above
             // leaves the previous date standing rather than claiming a backup that does not exist.
             if (recordAsBackup) settings.recordBackup(
@@ -1931,11 +1926,14 @@ class BackupManager(
             writeAtomically(target, text.toByteArray(Charsets.UTF_8))
 
         /** Byte-level [writeAtomically] — the container is binary, so text can't be the only entry point. */
-        internal fun writeAtomically(target: File, bytes: ByteArray): String {
+        internal fun writeAtomically(target: File, bytes: ByteArray): String = writeAtomically(target) { it.write(bytes) }
+
+        /** The same for what is made while it is written. [write] must leave the stream open. */
+        internal fun writeAtomically(target: File, write: (java.io.OutputStream) -> Unit): String {
             val tmp = File(target.parentFile, "${target.name}$TMP_SUFFIX")
             try {
                 java.io.FileOutputStream(tmp).use { fos ->
-                    fos.write(bytes)
+                    write(fos)
                     fos.flush()
                     fos.fd.sync()
                 }

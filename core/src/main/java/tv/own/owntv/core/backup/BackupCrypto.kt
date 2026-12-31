@@ -2,6 +2,7 @@ package tv.own.owntv.core.backup
 
 import android.util.Base64
 import org.json.JSONObject
+import java.io.OutputStream
 import java.security.SecureRandom
 import javax.crypto.Cipher
 import javax.crypto.SecretKey
@@ -79,15 +80,16 @@ object BackupCrypto {
     }
 
     /**
-     * Seals arbitrary bytes, returning `iv || ciphertext` as one blob — used by [BackupContainer] to
+     * Seals the first [length] bytes of [plaintext], writing `iv || ciphertext` to [out] — used by [BackupContainer] to
      * encrypt the WHOLE `.own` container, not just individual fields. The IV rides in front because a
      * container has nowhere to put a JSON wrapper: everything after the plaintext header is opaque.
      */
-    fun encryptBytes(key: SecretKey, plaintext: ByteArray): ByteArray {
+    fun encryptBytes(key: SecretKey, plaintext: ByteArray, length: Int, out: OutputStream) {
         val iv = ByteArray(IV_BYTES).also { rng.nextBytes(it) }
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
-        return iv + cipher.doFinal(plaintext)
+        out.write(iv)
+        out.write(cipher.doFinal(plaintext, 0, length))
     }
 
     /**

@@ -8,7 +8,6 @@ import okhttp3.Headers
 import okhttp3.Request
 import okhttp3.Response
 import tv.own.owntv.core.timeshift.resolveSegmentUrl
-import java.io.InputStream
 import java.util.concurrent.TimeUnit
 
 /** How far one track of a DASH channel has been saved. Belongs to the copy, not to the connection. */
@@ -189,6 +188,8 @@ internal class DashSource(
 
     private val tracks = listOf(Track(HlsTrack.MAIN, position.tracks[0]), Track(HlsTrack.SOUND, position.tracks[1]))
     private lateinit var used: List<Track>
+    /** One for every segment. A sink is only lent it: what it keeps, it copies. */
+    private val readBuffer = ByteArray(READ_BYTES)
     private lateinit var manifest: DashManifest
     private var address = ""
     private var url = ""
@@ -380,11 +381,11 @@ internal class DashSource(
             if (!response.isSuccessful) return false
             val input = response.body.byteStream()
             var taken = resumed?.bytes ?: 0L
-            input.discard(taken)
+            input.discard(taken, readBuffer)
             var complete = false
             sink.begin(track.kind, listed, resumed != null)
             try {
-                val buffer = ByteArray(READ_BYTES)
+                val buffer = readBuffer
                 while (true) {
                     currentCoroutineContext().ensureActive()
                     val n = input.read(buffer)
@@ -404,16 +405,6 @@ internal class DashSource(
         at.countedFrom = countedFrom(track)
         track.lastNewAt = clock()
         return true
-    }
-
-    private fun InputStream.discard(count: Long) {
-        val buffer = ByteArray(READ_BYTES)
-        var left = count
-        while (left > 0) {
-            val n = read(buffer, 0, minOf(left, buffer.size.toLong()).toInt())
-            if (n < 0) return
-            left -= n
-        }
     }
 
     private fun address(uri: String): String =

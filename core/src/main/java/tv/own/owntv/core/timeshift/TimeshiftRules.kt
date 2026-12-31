@@ -28,28 +28,33 @@ object TimeshiftRules {
     /**
      * How many of the oldest pieces to delete now.
      *
-     * [durationsMs] and [sizes] run oldest first and include the piece being written. A piece goes when
+     * The [count] pieces run oldest first and include the one being written. A piece goes when
      * the window without it would still cover [windowMs] — so the buffer holds *at least* the window,
      * never less — or while the device is under [floorBytes] free. The newest [keepNewest] always stay.
+     *
+     * Asked every two seconds, and an hour has 1800 pieces: no lists, and inline so that no number is boxed.
      */
-    fun piecesToDrop(
-        durationsMs: List<Long>,
-        sizes: List<Long>,
+    inline fun piecesToDrop(
+        count: Int,
+        durationMs: (Int) -> Long,
+        size: (Int) -> Long,
         windowMs: Long,
         usableBytes: Long,
         floorBytes: Long = FREE_FLOOR_BYTES,
         keepNewest: Int = KEEP_NEWEST,
     ): Int {
-        var span = durationsMs.sum()
+        var span = 0L
+        for (i in 0 until count) span += durationMs(i)
         var free = usableBytes
         var drop = 0
-        val limit = (durationsMs.size - keepNewest).coerceAtLeast(0)
+        val limit = (count - keepNewest).coerceAtLeast(0)
         while (drop < limit) {
-            val overWindow = span - durationsMs[drop] >= windowMs
+            val duration = durationMs(drop)
+            val overWindow = span - duration >= windowMs
             val underFloor = free < floorBytes
             if (!overWindow && !underFloor) break
-            span -= durationsMs[drop]
-            free += sizes[drop]
+            span -= duration
+            free += size(drop)
             drop++
         }
         return drop

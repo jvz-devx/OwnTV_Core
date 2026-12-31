@@ -1,10 +1,12 @@
 package tv.own.owntv.core.sync.local
 
-import android.util.Base64
 import android.util.Log
 import java.io.File
+import java.io.InputStream
+import java.io.OutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.Base64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -86,11 +88,13 @@ class LocalSyncClient {
     ): Result<File> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val bytes = get(url(address, port, "/backup.own"), credential)
-                if (bytes.isEmpty()) error("Empty payload")
-                into.writeBytes(bytes)
+                // Straight to the file: with a wallpaper in it, it is 10 MB and more.
+                receive(url(address, port, "/backup.own"), credential) { body ->
+                    into.outputStream().use { body.copyTo(it) }
+                }
+                if (into.length() == 0L) error("Empty payload")
                 into
-            }
+            }.onFailure { into.delete() }
         }
 
     /**
@@ -98,7 +102,8 @@ class LocalSyncClient {
      *
      * Base64 in a data-URL, because the endpoint is the same one the browser upload page posts to and
      * that path is text-only by design (see `CompanionController.onBackupUploaded`). It costs a third
-     * more bytes on a LAN transfer, which is a fair price for not forking the protocol.
+     * more bytes on a LAN transfer, which is a fair price for not forking the protocol. Encoded while it is
+     * sent: as one text it would be in memory five times over.
      */
     suspend fun send(
         address: String,
@@ -108,8 +113,15 @@ class LocalSyncClient {
     ): Result<Unit> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val encoded = Base64.encodeToString(file.readBytes(), Base64.NO_WRAP)
-                post(url(address, port, "/backup"), credential, "data:application/octet-stream;base64,$encoded", "text/plain")
+                val prefix = DATA_URL.toByteArray(Charsets.US_ASCII)
+                // Open before connecting, which can take seconds: starting Sync mode meanwhile deletes and rewrites this file.
+                file.inputStream().use { input ->
+                    val size = input.channel.size()
+                    post(url(address, port, "/backup"), credential, "text/plain", prefix.size + (size + 2) / 3 * 4) { out ->
+                        out.write(prefix)
+                        encode(input, out)
+                    }
+                }
                 Unit
             }
         }
@@ -120,25 +132,48 @@ class LocalSyncClient {
         return URL("http://$host:$port$path")
     }
 
-    private fun get(url: URL, credential: String): ByteArray = open(url, credential).run {
-        requestMethod = "GET"
-        connectOrThrow(this)
-        inputStream.use { it.readBytes() }.also { disconnect() }
+    /** Base64 without line breaks, by way of two small arrays. */
+    private fun encode(from: InputStream, to: OutputStream) {
+        val encoder = Base64.getEncoder()
+        val bytes = ByteArray(CHUNK_TRIPLES * 3)
+        val text = ByteArray(CHUNK_TRIPLES * 4)
+        while (true) {
+            var held = 0
+            // Only the last piece may be short: a shorter one before it would put its filling in the middle.
+            while (held < bytes.size) {
+                val n = from.read(bytes, held, bytes.size - held)
+                if (n < 0) break
+                held += n
+            }
+            if (held < bytes.size) {
+                if (held > 0) to.write(encoder.encode(bytes.copyOf(held)))
+                return
+            }
+            to.write(text, 0, encoder.encode(bytes, text))
+        }
     }
 
-    private fun post(
-        url: URL,
-        credential: String,
-        body: String,
-        contentType: String,
-    ): String =
+    private fun get(url: URL, credential: String): ByteArray = receive(url, credential) { it.readBytes() }
+
+    private fun <T> receive(url: URL, credential: String, read: (InputStream) -> T): T = open(url, credential).run {
+        requestMethod = "GET"
+        connectOrThrow(this)
+        inputStream.use(read).also { disconnect() }
+    }
+
+    private fun post(url: URL, credential: String, body: String, contentType: String): String {
+        val bytes = body.toByteArray(Charsets.UTF_8)
+        return post(url, credential, contentType, bytes.size.toLong()) { it.write(bytes) }
+    }
+
+    /** [write] gives exactly [length] bytes. */
+    private fun post(url: URL, credential: String, contentType: String, length: Long, write: (OutputStream) -> Unit): String =
         open(url, credential).run {
             requestMethod = "POST"
             doOutput = true
             setRequestProperty("Content-Type", contentType)
-            val bytes = body.toByteArray(Charsets.UTF_8)
-            setFixedLengthStreamingMode(bytes.size)
-            outputStream.use { it.write(bytes) }
+            setFixedLengthStreamingMode(length)
+            outputStream.use(write)
             connectOrThrow(this)
             inputStream.use { it.readBytes() }.toString(Charsets.UTF_8).also { disconnect() }
         }
@@ -164,6 +199,8 @@ class LocalSyncClient {
     private companion object {
         const val TAG = "LocalSyncClient"
         const val CONNECT_TIMEOUT_MS = 8_000
+        const val DATA_URL = "data:application/octet-stream;base64,"
+        const val CHUNK_TRIPLES = 8 * 1024
 
         /** A whole catalogue's worth of favorites over Wi-Fi, on a television's radio. */
         const val READ_TIMEOUT_MS = 60_000

@@ -1,11 +1,14 @@
 package tv.own.owntv.core.backup
 
 import org.json.JSONObject
+import java.io.BufferedOutputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.OutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
+import javax.crypto.SecretKey
 
 /**
  * The `.own` backup container — what [BackupManager.export] writes from v4.2 on.
@@ -123,41 +126,65 @@ object BackupContainer {
         }
     }
 
-    /** Serializes [payload] into container bytes, encrypting the whole thing when [passphrase] is set. */
-    fun pack(payload: Payload, passphrase: String?): ByteArray {
-        val zip = ByteArrayOutputStream().also { out ->
-            ZipOutputStream(out).use { zos ->
-                zos.putNextEntry(ZipEntry(JSON_ENTRY))
-                zos.write(payload.json.toByteArray(Charsets.UTF_8))
-                zos.closeEntry()
-                payload.wallpaper?.let { asset ->
-                    zos.putNextEntry(ZipEntry(WALLPAPER_DIR + asset.name))
-                    zos.write(asset.bytes)
-                    zos.closeEntry()
-                }
-                payload.subtitles.forEach { (name, bytes) ->
-                    zos.putNextEntry(ZipEntry(SUBTITLE_DIR + name))
-                    zos.write(bytes)
-                    zos.closeEntry()
-                }
-                payload.avatars.forEach { (name, bytes) ->
-                    zos.putNextEntry(ZipEntry(AVATAR_DIR + name))
-                    zos.write(bytes)
-                    zos.closeEntry()
-                }
-            }
-        }.toByteArray()
+    /** [pack] in memory, for something small. */
+    fun pack(payload: Payload, passphrase: String?): ByteArray =
+        ByteArrayOutputStream().also { pack(payload, passphrase, it) }.toByteArray()
 
-        val pass = passphrase?.takeIf { it.isNotBlank() } ?: return zip
+    /**
+     * Writes [payload] to [out] as a container, encrypting the whole thing when [passphrase] is set. [out] stays
+     * open. With a wallpaper and subtitles it is 10 MB and more, so there is no copy of it that is not needed:
+     * none at all of a plain container, and of a sealed one only what the cipher is given and gives back.
+     */
+    fun pack(payload: Payload, passphrase: String?, out: OutputStream) {
+        val pass = passphrase?.takeIf { it.isNotBlank() } ?: return zip(payload, out)
         val salt = BackupCrypto.newSalt()
         val key = BackupCrypto.deriveKey(pass.toCharArray(), salt, BackupCrypto.ITERATIONS)
         val header = BackupCrypto.cryptoBlock(salt).put("scheme", CONTAINER_SCHEME).toString().toByteArray(Charsets.UTF_8)
-        return ByteArrayOutputStream().also { out ->
-            out.write(MAGIC)
-            out.write(intToBytes(header.size))
-            out.write(header)
-            out.write(BackupCrypto.encryptBytes(key, zip))
-        }.toByteArray()
+        val zip = Zipped(sizeOf(payload))
+        zip(payload, zip)
+        out.write(MAGIC)
+        out.write(intToBytes(header.size))
+        out.write(header)
+        zip.seal(key, out)
+    }
+
+    private fun zip(payload: Payload, out: OutputStream) {
+        ZipOutputStream(StaysOpen(out)).use { zos ->
+            zos.putNextEntry(ZipEntry(JSON_ENTRY))
+            // Through a writer: as bytes it would be in memory once more.
+            zos.bufferedWriter(Charsets.UTF_8).run { write(payload.json); flush() }
+            zos.closeEntry()
+            payload.wallpaper?.let { asset ->
+                zos.putNextEntry(ZipEntry(WALLPAPER_DIR + asset.name))
+                zos.write(asset.bytes)
+                zos.closeEntry()
+            }
+            payload.subtitles.forEach { (name, bytes) ->
+                zos.putNextEntry(ZipEntry(SUBTITLE_DIR + name))
+                zos.write(bytes)
+                zos.closeEntry()
+            }
+            payload.avatars.forEach { (name, bytes) ->
+                zos.putNextEntry(ZipEntry(AVATAR_DIR + name))
+                zos.write(bytes)
+                zos.closeEntry()
+            }
+        }
+    }
+
+    /** About what the ZIP takes: pictures hardly shrink, and the text to an eighth or less. */
+    private fun sizeOf(payload: Payload): Int =
+        (payload.wallpaper?.bytes?.size ?: 0) + payload.subtitles.values.sumOf { it.size } +
+            payload.avatars.values.sumOf { it.size } + payload.json.length / 8 + 4096
+
+    /** The ZIP on its way to the cipher, which takes it from here without a copy. */
+    private class Zipped(size: Int) : ByteArrayOutputStream(size) {
+        fun seal(key: SecretKey, out: OutputStream) = BackupCrypto.encryptBytes(key, buf, count, out)
+    }
+
+    /** The file is synced to the disk after the ZIP has ended, so the ZIP may not close it. */
+    private class StaysOpen(out: OutputStream) : BufferedOutputStream(out) {
+        override fun close() = flush()
     }
 
     /**

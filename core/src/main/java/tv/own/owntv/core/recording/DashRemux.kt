@@ -99,10 +99,7 @@ internal object DashRemux {
         val buffer = ByteBuffer.allocate(sampleBytes)
         val info = MediaCodec.BufferInfo()
         while (goOn()) {
-            val next = sources
-                .filter { it.extractor.sampleTrackIndex >= 0 }
-                .minByOrNull { it.extractor.sampleTime }
-                ?: return true
+            val next = furthestBehind(sources) ?: return true
             val size = next.extractor.readSampleData(buffer, 0)
             if (size < 0) {
                 next.extractor.advance()
@@ -122,6 +119,22 @@ internal object DashRemux {
             next.extractor.advance()
         }
         return false
+    }
+
+    /** Null when every track has ended. By hand: an hour of recording asks for it some 300,000 times. */
+    private fun furthestBehind(sources: List<Source>): Source? {
+        var found: Source? = null
+        var time = 0L
+        for (i in sources.indices) {
+            val extractor = sources[i].extractor
+            if (extractor.sampleTrackIndex < 0) continue
+            val at = extractor.sampleTime
+            if (found == null || at < time) {
+                found = sources[i]
+                time = at
+            }
+        }
+        return found
     }
 
     private class Source(val extractor: MediaExtractor, val outputTrack: Int)

@@ -417,6 +417,43 @@ class TsAudioJoinerTest {
         pieces.forEach { assertEquals(listOf(0, PMT), packets(it.toByteArray()).take(2).map { p -> p.pid }) }
     }
 
+    /** Made with the joiner as it was before it reused its buffers. */
+    @Test
+    fun `every kind of sound comes out byte for byte as before`() {
+        val ac3 = ByteArray(768) { 0x11 }.also { bytes(0x0B, 0x77, 0, 0, 0x14, 0x40).copyInto(it) }
+        val mp3 = ByteArray(384) { 0x11 }.also { bytes(0xFF, 0xFB, 0x94, 0x00).copyInto(it) }
+        val withSound = tables(AUDIO, Es(0x1B, VIDEO), Es(0x0F, AUDIO), Es(0x06, SUBS, bytes(0x59, 1, 0)))
+        val clocked = video(810_000, 25, withSound) + packet(AUDIO, pes(0xC0, 810_000, adts(1, 100), sized = true), pcr = 88_000) +
+            packet(SUBS, pes(0xBD, 810_000, ByteArray(20), sized = true))
+        val long = audioTs(270_000, 24)
+        val cut = 188 * (2 + 5 * 12 + 2)
+        segment(1, video(90_000, 25), id3(90_000) + adts(47))
+        segment(2, video(180_000, 25), adts(47))
+        segment(3, video(270_000, 25), long.copyOf(cut))
+        segment(4, video(360_000, 25), long.copyOfRange(cut, long.size))
+        segment(5, video(450_000, 25), null)
+        segment(6, video(540_000, 25), id3(540_000) + repeated(ac3, 31))
+        segment(7, video(630_000, 25), id3(630_000) + repeated(mp3, 41))
+        segment(9, video(720_000, 25, tables(0x1A00, Es(0x1B, 0x1A00)), pid = 0x1A00), id3(720_000) + adts(47))
+        segment(10, clocked, id3(810_000) + adts(47), discontinuity = true)
+        joiner.finish()
+        val sha = java.security.MessageDigest.getInstance("SHA-256").digest(out.toByteArray())
+        assertEquals("245528 bytes, 1efe819c801e377d", "${out.size()} bytes, " + sha.take(8).joinToString("") { "%02x".format(it) })
+    }
+
+    @Test
+    fun `joining makes little beside the sound itself`() {
+        val quiet = TsAudioJoiner { _, _, _ -> }
+        val picture = video(90_000, 5_000)
+        val sound = audioTs(90_000, 2_300)
+        val allocated = tv.own.owntv.core.allocatedBy {
+            quiet.startSegment(1, sound)
+            quiet.video(picture, 0, picture.size)
+            quiet.finish()
+        }
+        assertTrue("$allocated bytes for ${sound.size} of sound", allocated < sound.size * 3L / 2)
+    }
+
     private companion object {
         const val PMT = 0x100
         const val VIDEO = 0x101

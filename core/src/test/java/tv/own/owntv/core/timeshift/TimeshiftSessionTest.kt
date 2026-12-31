@@ -115,6 +115,66 @@ class TimeshiftSessionTest {
     }
 
     @Test
+    fun `what is written comes back byte for byte, however it is cut up`() {
+        val random = java.util.Random(1)
+        val all = java.io.ByteArrayOutputStream()
+        repeat(40) {
+            session.beginPiece()
+            repeat(1 + random.nextInt(6)) {
+                val bytes = ByteArray(if (random.nextInt(4) == 0) 60_000 + random.nextInt(90_000) else random.nextInt(2_000)).also(random::nextBytes)
+                val offset = random.nextInt(bytes.size + 1)
+                session.write(bytes, offset, bytes.size - offset)
+                all.write(bytes, offset, bytes.size - offset)
+                if (random.nextBoolean()) session.flush()
+                bytes.fill(0) // the downloader reads the next bytes into the same array
+            }
+            session.endPiece(2_000)
+        }
+        val back = ByteArray(all.size())
+        var at = 0
+        session.open(0).use { while (at < back.size) at += it.read(back, at, back.size - at) }
+        assertArrayEquals(all.toByteArray(), back)
+    }
+
+    /** The buffer goes from piece to piece, and the copy can be dropped from another thread at any moment. */
+    @Test
+    fun `bytes of a dropped piece never land in the next one`() {
+        val done = java.util.concurrent.atomic.AtomicBoolean()
+        val dropper = thread { while (!done.get()) { session.discardSaved(); Thread.sleep(0, 200_000) } }
+        val mixed = java.util.concurrent.atomic.AtomicInteger()
+        var whole = 0
+        repeat(3_000) { n ->
+            val packet = ByteArray(188) { n.toByte() }
+            session.beginPiece()
+            val index = session.livePieceIndex()
+            repeat(50) { session.write(packet, 0, packet.size) }
+            session.endPiece(2_000)
+            val bytes = index?.let { runCatching { File(dir, "s/${it.toString().padStart(10, '0')}.ts").readBytes() }.getOrNull() }
+            if (bytes != null && bytes.any { it != n.toByte() }) mixed.incrementAndGet()
+            if (bytes?.size == 50 * 188) whole++
+        }
+        done.set(true)
+        dropper.join()
+        assertEquals(0, mixed.get())
+        assertTrue("some were not dropped", whole > 0)
+    }
+
+    @Test
+    fun `an hour of pieces is kept without new buffers`() {
+        val packet = ByteArray(188) { 1 }
+        val allocated = tv.own.owntv.core.allocatedBy {
+            repeat(1_800) {
+                session.beginPiece()
+                repeat(5) { session.write(packet, 0, packet.size) }
+                session.flush()
+                session.endPiece(2_000)
+                session.trim(windowMs = 30 * 60_000L, usableBytes = Long.MAX_VALUE)
+            }
+        }
+        assertTrue("$allocated", allocated < 1_800 * 4_000L)
+    }
+
+    @Test
     fun `closing ends every reader and deletes the folder`() {
         piece(byteArrayOf(1), 2_000)
         val reader = session.open(1) // not written yet: blocks
