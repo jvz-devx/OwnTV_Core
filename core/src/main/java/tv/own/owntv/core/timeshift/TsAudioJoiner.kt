@@ -80,11 +80,16 @@ class TsAudioJoiner(private val write: (bytes: ByteArray, offset: Int, length: I
 
     private val source = Tables(onPat = ::writePat, onPmt = ::onSourcePmt)
     private var videoPid = -1
-    private val droppedPids = HashSet<Int>()
+    /** By PID, and not in a set: these are asked for every packet of the picture. */
+    private val droppedPids = BooleanArray(NULL_PID + 1)
     /** Every PID the video uses or names, so that ours never collides with one. */
     private val usedPids = BooleanArray(NULL_PID + 1).also { it[PAT_PID] = true }
     private val audioPids = HashMap<Int, Int>()
-    private val counters = HashMap<Int, Int>()
+    /** The values of [audioPids]. */
+    private val ownPids = BooleanArray(NULL_PID + 1)
+    private val counters = ByteArray(NULL_PID + 1)
+    /** The packet being made; [put] copies it at once. */
+    private val made = ByteArray(PACKET)
 
     private var declared: Setup? = null
     private var lastPmtBody: ByteArray? = null
@@ -106,7 +111,7 @@ class TsAudioJoiner(private val write: (bytes: ByteArray, offset: Int, length: I
     private var tsAudioPid = -1
     private var tsAudioSetup: Setup? = null
     private val audioTables = Tables(onPat = {}, onPmt = ::onAudioPmt)
-    private val pes = ByteArrayOutputStream()
+    private val pes = Collected()
 
     /** See the class description. Returns whether [audio] held sound that can be joined. */
     fun startSegment(sequence: Long, audio: ByteArray?, discontinuity: Boolean = false): Boolean {
@@ -196,7 +201,7 @@ class TsAudioJoiner(private val write: (bytes: ByteArray, offset: Int, length: I
             if (from >= 0) source.feed(pid, b, from, p + PACKET, pusi)
             return
         }
-        if (pid in droppedPids || pid in audioPids.values) {
+        if (droppedPids[pid] || ownPids[pid]) {
             if (pid == source.pmt?.pcrPid) copyClock(b, p)
             return
         }
@@ -225,7 +230,7 @@ class TsAudioJoiner(private val write: (bytes: ByteArray, offset: Int, length: I
     private fun copyClock(b: ByteArray, p: Int) {
         val hasField = b[p + 3].toInt() and 0x20 != 0
         if (!hasField || (b[p + 4].toInt() and 0xFF) < 7 || b[p + 5].toInt() and 0x10 == 0) return
-        val packet = ByteArray(PACKET) { 0xFF.toByte() }
+        val packet = emptyPacket()
         System.arraycopy(b, p, packet, 0, 12)
         packet[1] = (b[p + 1].toInt() and 0x1F).toByte()
         packet[3] = (b[p + 3].toInt() and 0x0F or 0x20).toByte()
@@ -291,7 +296,7 @@ class TsAudioJoiner(private val write: (bytes: ByteArray, offset: Int, length: I
         val pid = audioPid(chunk.setup)
         var pos = 0
         while (pos < data.size) {
-            val packet = ByteArray(PACKET) { 0xFF.toByte() }
+            val packet = emptyPacket()
             val length = minOf(PACKET - 4, data.size - pos)
             val stuffing = PACKET - 4 - length
             header(packet, pid, start = pos == 0)
@@ -309,23 +314,23 @@ class TsAudioJoiner(private val write: (bytes: ByteArray, offset: Int, length: I
     // --- Tables -------------------------------------------------------------------------------------
 
     private fun onSourcePmt(pmt: Pmt) {
-        droppedPids.clear()
+        droppedPids.fill(false)
         usedPids[source.pmtPid] = true
         if (pmt.pcrPid <= NULL_PID) usedPids[pmt.pcrPid] = true
         pmt.streams.forEach {
             usedPids[it.pid] = true
-            if (it.isAudio) droppedPids += it.pid
+            if (it.isAudio) droppedPids[it.pid] = true
         }
         // Without a known video type the stream with the clock is the one to go by.
         videoPid = pmt.streams.firstOrNull { it.type in VIDEO_STREAM_TYPES }?.pid ?: pmt.pcrPid
         // The video took a PID that was free when ours was chosen: ours moves.
-        audioPids.values.removeAll { usedPids[it] }
+        audioPids.values.removeAll { pid -> usedPids[pid].also { if (it) ownPids[pid] = false } }
         if (declared == null) declared = fresh?.chunks?.first()?.setup ?: AAC
         writePmt()
     }
 
     private fun audioPid(setup: Setup): Int = audioPids.getOrPut(setup.key) {
-        (FIRST_AUDIO_PID until NULL_PID).first { !usedPids[it] && it !in audioPids.values }
+        (FIRST_AUDIO_PID until NULL_PID).first { !usedPids[it] && !ownPids[it] }.also { ownPids[it] = true }
     }
 
     private fun writePat() {
@@ -377,7 +382,7 @@ class TsAudioJoiner(private val write: (bytes: ByteArray, offset: Int, length: I
         for (i in 0..3) section[section.size - 4 + i] = (crc ushr (24 - 8 * i)).toByte()
         var pos = 0
         while (pos < section.size) {
-            val packet = ByteArray(PACKET) { 0xFF.toByte() }
+            val packet = emptyPacket()
             header(packet, pid, start = pos == 0)
             val take = minOf(PACKET - 4, section.size - pos)
             System.arraycopy(section, pos, packet, 4, take)
@@ -388,9 +393,11 @@ class TsAudioJoiner(private val write: (bytes: ByteArray, offset: Int, length: I
 
     // --- Packets out --------------------------------------------------------------------------------
 
+    private fun emptyPacket(): ByteArray = made.also { it.fill(0xFF.toByte()) }
+
     private fun header(packet: ByteArray, pid: Int, start: Boolean) {
-        val counter = counters[pid] ?: 0
-        counters[pid] = (counter + 1) and 0x0F
+        val counter = counters[pid].toInt()
+        counters[pid] = ((counter + 1) and 0x0F).toByte()
         packet[0] = SYNC
         packet[1] = ((if (start) 0x40 else 0) or (pid shr 8)).toByte()
         packet[2] = pid.toByte()
@@ -525,8 +532,7 @@ class TsAudioJoiner(private val write: (bytes: ByteArray, offset: Int, length: I
             p += PACKET
         }
         // One of unknown length ends here; one cut by the segment's end goes on in the next segment.
-        val head = pes.toByteArray()
-        if (head.size >= 6 && head[4].toInt() == 0 && head[5].toInt() == 0) closePes(chunks, ended = true)
+        if (pes.size() >= 6 && pes.declaredLength() == 0) closePes(chunks, ended = true)
         if (chunks.isEmpty()) return null
         val last = chunks.last().time
         val step = if (chunks.size > 1) difference(last, chunks[chunks.size - 2].time) else 0L
@@ -539,19 +545,26 @@ class TsAudioJoiner(private val write: (bytes: ByteArray, offset: Int, length: I
             if (ended) pes.reset()
             return
         }
-        val bytes = pes.toByteArray()
-        val declaredLength = ((bytes[4].toInt() and 0xFF) shl 8) or (bytes[5].toInt() and 0xFF)
-        val size = if (declaredLength == 0) bytes.size else 6 + declaredLength
-        val complete = if (declaredLength == 0) ended else bytes.size >= size
+        // Asked for every packet: nothing is copied before the last one is here.
+        val declaredLength = pes.declaredLength()
+        val size = if (declaredLength == 0) pes.size() else 6 + declaredLength
+        val complete = if (declaredLength == 0) ended else pes.size() >= size
         if (!complete) {
             if (ended) pes.reset()
             return
         }
+        val setup = tsAudioSetup
+        val bytes = if (setup == null || size < PES_HEADER) null else pes.first(size)
         pes.reset()
-        val setup = tsAudioSetup ?: return
-        if (!isPesStart(bytes, 0) || size < PES_HEADER) return
+        if (setup == null || bytes == null || !isPesStart(bytes, 0)) return
         val time = if (bytes[7].toInt() and 0x80 != 0) stampAt(bytes, 9) else chunks.lastOrNull()?.time ?: return
-        chunks += Chunk(setup, bytes.copyOf(size), time)
+        chunks += Chunk(setup, bytes, time)
+    }
+
+    /** A PES packet while it comes in. */
+    private class Collected : ByteArrayOutputStream() {
+        fun declaredLength(): Int = ((buf[4].toInt() and 0xFF) shl 8) or (buf[5].toInt() and 0xFF)
+        fun first(length: Int): ByteArray = buf.copyOf(length)
     }
 
     /** The frame that starts at [p], or null. */
