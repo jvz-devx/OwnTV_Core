@@ -13,8 +13,13 @@ import org.robolectric.annotation.Config
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
+import java.io.IOException
 import java.net.InetAddress
+import java.net.Proxy
+import java.net.ProxySelector
 import java.net.ServerSocket
+import java.net.SocketAddress
+import java.net.URI
 import java.nio.file.Files
 import java.util.Random
 import java.util.concurrent.LinkedBlockingQueue
@@ -75,6 +80,34 @@ class LocalSyncClientTest {
             val expected = "data:application/octet-stream;base64," + android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
             assertEquals(expected, got.take().toString(Charsets.UTF_8))
         }
+    }
+
+    @Test
+    fun `a backup deleted or replaced while connecting is still sent as it was`() = runBlocking {
+        val bytes = ByteArray(100_000).also(Random(2)::nextBytes)
+        val file = File(dir, "out.own")
+        val expected = "data:application/octet-stream;base64," + android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+        for (replacement in listOf(null, ByteArray(100_000), ByteArray(5))) {
+            file.writeBytes(bytes)
+            var connecting = 0
+            whileConnecting({
+                connecting++
+                file.delete()
+                if (replacement != null) file.writeBytes(replacement)
+            }) { client.send("127.0.0.1", server.localPort, "pin", file).getOrThrow() }
+            assertEquals(1, connecting)
+            assertEquals(expected, got.take().toString(Charsets.UTF_8))
+        }
+    }
+
+    /** The connection asks for a proxy just before it is made, on the thread that sends. */
+    private inline fun whileConnecting(crossinline change: () -> Unit, send: () -> Unit) {
+        val before = ProxySelector.getDefault()
+        ProxySelector.setDefault(object : ProxySelector() {
+            override fun select(uri: URI): List<Proxy> = listOf(Proxy.NO_PROXY).also { change() }
+            override fun connectFailed(uri: URI, address: SocketAddress, error: IOException) = Unit
+        })
+        try { send() } finally { ProxySelector.setDefault(before) }
     }
 
     @Test
