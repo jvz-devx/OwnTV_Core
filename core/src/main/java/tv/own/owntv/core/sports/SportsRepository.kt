@@ -220,7 +220,7 @@ class SportsRepository(
     private var rebuildTriedAt: Long? = null
     private var rebuiltThisRun = false
 
-    /** The board as it was last stored, and when; [saving] is the save that waits for its minute to be over. */
+    /** The board as it was last stored, and when that was last tried; [saving] is the save that waits for its minute to be over. */
     private var saved: SportsBoard? = null
     private var savedAt = 0L
     private var unsaved = false
@@ -559,9 +559,8 @@ class SportsRepository(
     private fun saveCache() {
         saving?.cancel()
         saving = null
-        unsaved = false
+        unsaved = true
         val b = _board.value
-        saved = b
         savedAt = clock()
         runCatching {
             cacheFile.parentFile?.mkdirs()
@@ -569,14 +568,18 @@ class SportsRepository(
             tmp.writeText(SportsCacheJson.write(b))
             if (!tmp.renameTo(cacheFile)) {
                 cacheFile.delete()
-                tmp.renameTo(cacheFile)
+                check(tmp.renameTo(cacheFile))
             }
+            // Only now: after a failure a later fetch tries again, or the last screen when it goes.
+            saved = b
+            unsaved = false
         }.onFailure { Log.w(TAG, "cache write failed: ${it.javaClass.simpleName}") }
     }
 
     /** No screen for [DROP_AFTER_MS]: forget the board (the stored file stays for the next screen). */
     private fun drop() {
         if (unsaved) saveCache() // from a fetch that was still under way when the last screen went
+        unsaved = false // or the empty board below would be stored over the file
         saved = null
         states.clear()
         cacheLoaded = false

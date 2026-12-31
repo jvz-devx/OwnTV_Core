@@ -79,9 +79,10 @@ class PlaybackEngines(
                     Log.i(TAG, "memory pressure $pressure avail=${info.availMem shr 20}MiB threshold=${info.threshold shr 20}MiB")
                 }
                 if (isNewForEngines) pressEngines(pressure)
-                if (isNewForApp) pressApp(pressure)
-                // Every time: the preview stays away for as long as the shortage lasts, and some minutes after.
-                if (pressure == MemoryPressure.CRITICAL) heroPreview?.onMemoryPressure()
+                if (isNewForApp) MemoryAlarm.raise(pressure)
+                // Every time: a film may be closed long after everyone was told, and the preview stays away for
+                // as long as the shortage lasts, and some minutes after.
+                if (pressure == MemoryPressure.CRITICAL) dropIdle()
                 delay(MEMORY_POLL_MS)
             }
         } finally {
@@ -94,24 +95,22 @@ class PlaybackEngines(
         val pressure = pressureOf(level)
         if (pressure == MemoryPressure.NONE) return
         pressEngines(pressure)
-        pressApp(pressure)
-        if (pressure == MemoryPressure.CRITICAL) heroPreview?.onMemoryPressure()
+        MemoryAlarm.raise(pressure)
+        if (pressure == MemoryPressure.CRITICAL) dropIdle()
     }
 
     private fun pressEngines(pressure: MemoryPressure) {
         player.onTrimMemory()
         if (pressure == MemoryPressure.CRITICAL) {
-            // Here as well as in [pressApp]: the film may have been closed after the app was told.
-            player.releaseIdleCore()
             livePreview.onMemoryPressure()
             pool.onMemoryPressure()
         }
     }
 
-    /** What is not a stream: an mpv left over from a film, and whoever listens to [MemoryAlarm]. */
-    private fun pressApp(pressure: MemoryPressure) {
-        if (pressure == MemoryPressure.CRITICAL) player.releaseIdleCore()
-        MemoryAlarm.raise(pressure)
+    /** What nobody watches: an mpv left over from a film, and the preview on Home. Both do nothing when there is none. */
+    private fun dropIdle() {
+        player.releaseIdleCore()
+        heroPreview?.onMemoryPressure()
     }
 
     /**

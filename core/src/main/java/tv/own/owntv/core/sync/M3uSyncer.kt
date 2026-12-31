@@ -66,7 +66,9 @@ internal class M3uSyncer(
         val elapsedStart = SystemClock.elapsedRealtime()
         val ctx = currentCoroutineContext()
         val freshSource = s.lastSyncAt == null
-        // A re-sync has one size on every box: [rescueTruncatedKeys] judges the names of one chunk together.
+        // A re-sync has one size on every box: [rescueTruncatedKeys] judges the names of one chunk together. A
+        // first import does without it, also when it finds the rows of one that was cut short: those have their
+        // full names, and in a small chunk the rescue would give a channel's row to another one.
         val chunkSize = if (freshSource) budget.freshChunk else BulkInsertHelper.CHUNK
         val reportBytes = SyncSupport.IgnoreByteProgress
         // A locally-picked playlist file (in-app StorageBrowser gives an absolute path; also tolerate
@@ -219,7 +221,8 @@ internal class M3uSyncer(
                 }
                 channels.forEach { if (it.number == null) unnumberedKeys.add(it.remoteId!!) else providerNumbered = true }
                 val start = SystemClock.elapsedRealtime()
-                val stored = rescueTruncatedNames(channelHashLookup(), keyCounts, LEGACY_LIVE, buffer) { channels[it].remoteId!! }
+                val stored = if (freshSource) channelHashLookup() else
+                    rescueTruncatedNames(channelHashLookup(), keyCounts, LEGACY_LIVE, buffer) { channels[it].remoteId!! }
                 val upsert = support.upsertStable(channels, CompletableDeferred(stored), channelAdapter)
                 processed += channels.size
                 Log.d(
@@ -253,7 +256,8 @@ internal class M3uSyncer(
                     )
                 }
                 val start = SystemClock.elapsedRealtime()
-                val stored = rescueTruncatedNames(movieHashLookup(), keyCounts, LEGACY_MOVIE, movieBuffer) { movies[it].remoteId!! }
+                val stored = if (freshSource) movieHashLookup() else
+                    rescueTruncatedNames(movieHashLookup(), keyCounts, LEGACY_MOVIE, movieBuffer) { movies[it].remoteId!! }
                 val upsert = support.upsertStable(movies, CompletableDeferred(stored), movieAdapter)
                 moviesProcessed += movies.size
                 Log.d(

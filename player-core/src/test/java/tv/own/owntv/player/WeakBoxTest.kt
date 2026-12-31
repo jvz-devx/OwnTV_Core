@@ -4,6 +4,7 @@ import android.app.ActivityManager
 import android.content.ComponentCallbacks2
 import android.graphics.SurfaceTexture
 import android.view.Surface
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import kotlinx.coroutines.CompletableDeferred
@@ -176,6 +177,21 @@ class WeakBoxTest {
         assertTrue(core.destroyed)
     }
 
+    @Test
+    fun `an mpv whose film is closed during a shortage goes too, on Android 14 and later`() {
+        box(tiny)
+        h.recreateSurface()
+        memory(availMib = 90)
+        engines.onAppForegrounded(); h.settle()
+        h.playFilm("http://h/1.mkv"); h.opened()
+        val core = h.core
+        assertFalse("it plays", core.destroyed)
+        h.player.stop(); h.settle()
+        h.player.detachSurface(); h.settle()
+        h.advance(6_000)
+        assertTrue(core.destroyed)
+    }
+
     // --- ExoPlayer live ---
 
     @Test
@@ -233,6 +249,18 @@ class WeakBoxTest {
         h.advance(HeroPreviewEngine.PRESSURE_REST_MS)
         hero.play("http://127.0.0.1:1/d.mp4"); h.idle()
         assertNotNull("the shortage is over", hero.player)
+    }
+
+    @Test
+    fun `a preview that failed gives its player back like one that was stopped`() {
+        box(tiny)
+        hero.play("http://127.0.0.1:1/a.mp4"); h.idle()
+        hero.listener.onPlayerError(PlaybackException("refused", null, PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED))
+        assertEquals(HeroPreviewEngine.State.ERROR, hero.state.value)
+        assertNotNull("the next title can still use it", hero.player)
+        h.advance(HeroPreviewEngine.IDLE_RELEASE_MS + 200)
+        assertNull(hero.player)
+        assertEquals("the still picture stays", HeroPreviewEngine.State.ERROR, hero.state.value)
     }
 
     @Test

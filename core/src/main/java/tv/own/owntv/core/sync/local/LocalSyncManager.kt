@@ -137,6 +137,9 @@ class LocalSyncManager(
      */
     @Volatile private var sessionPassword: String? = null
 
+    /** The folder of the container that is being served, deleted with the session. */
+    @Volatile private var served: File? = null
+
     /** This device's lasting identity, read once and kept — [PairedDeviceStore.selfId] mints it. */
     @Volatile private var selfId: String? = null
 
@@ -172,24 +175,28 @@ class LocalSyncManager(
         port: Int = CompanionLink.DEFAULT_PORT,
         sections: Set<BackupManager.Section> = BackupManager.Section.entries.toSet(),
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        val folder = File(cacheDir(), "outgoing").apply {
-            mkdirs()
-            listFiles()?.forEach { it.delete() }
+        val folder = outgoingFolder()
+        try {
+            // Sealed, always. See [sessionPassword] for why this is not the user's problem to solve — and
+            // for why it stays a local until the container it opens has actually been written.
+            val password = PairedDeviceStore.newSecret()
+            selfId = paired.selfId()
+            // The profile in use only: the other device merges it into its own profile in use.
+            val exported = backups.export(folder, sections, password, setOf(activeProfile()), recordAsBackup = false, profileSettings = true)
+                .getOrElse { folder.deleteRecursively(); return@withContext Result.failure(it) }
+            // Read once, here, rather than per request: the server asks for these while answering, and a
+            // device unpaired mid-session simply stops working on the next session, which is soon enough.
+            acceptedSecrets = paired.current().associate { it.secret to it.id }
+            startServing(port, File(exported), password)
+            Result.success(Unit)
+        } catch (t: Throwable) {
+            // Left while it was being made: nothing else knows this folder yet.
+            folder.deleteRecursively()
+            throw t
         }
-        // Sealed, always. See [sessionPassword] for why this is not the user's problem to solve — and
-        // for why it stays a local until the container it opens has actually been written.
-        val password = PairedDeviceStore.newSecret()
-        selfId = paired.selfId()
-        // The profile in use only: the other device merges it into its own profile in use.
-        val exported = backups.export(folder, sections, password, setOf(activeProfile()), recordAsBackup = false, profileSettings = true)
-            .getOrElse { return@withContext Result.failure(it) }
-        // Read once, here, rather than per request: the server asks for these while answering, and a
-        // device unpaired mid-session simply stops working on the next session, which is soon enough.
-        acceptedSecrets = paired.current().associate { it.secret to it.id }
-        startServing(port, File(exported), password)
-        Result.success(Unit)
     }
 
+    @Synchronized
     private fun startServing(port: Int, file: File, password: String) {
         // The key becomes answerable in the same breath as the file it opens. An export that failed
         // above never reaches here, so a listener left over from an earlier session keeps advertising
@@ -212,6 +219,10 @@ class LocalSyncManager(
             secrets = { acceptedSecrets },
             onAutoSyncAsk = ::askForAutoSync,
         )
+        // Only now, so that a stop at this same moment never takes the file from under a server that starts.
+        val before = served
+        served = file.parentFile
+        before?.deleteRecursively()
         discovery.advertise(deviceName, port, selfId.orEmpty())
         // With "Keep auto-sync listening" off, Sync mode is when the automatic-sync listener runs.
         autoServer.syncMode.value = true
@@ -223,6 +234,8 @@ class LocalSyncManager(
         autoServer.syncMode.value = false
         acceptedSecrets = emptyMap()
         sessionPassword = null
+        served?.let { folder -> scope.launch { folder.deleteRecursively() } }
+        served = null
     }
 
     fun discover(): Flow<DiscoveredDevice> = discovery.discover()
@@ -440,20 +453,19 @@ class LocalSyncManager(
         // is certain to have. Nothing is asked of the user, and the playlist logins travel.
         val password = device.secret
         _progress.value = SyncProgress.Preparing
-        // Its own folder: the fetched file the user is still looking at lives in the cache too, and
-        // clearing the whole cache here would delete it out from under the confirmation sheet.
-        val folder = File(cacheDir(), "outgoing").apply {
-            mkdirs()
-            listFiles()?.forEach { it.delete() }
+        val folder = outgoingFolder()
+        try {
+            backups.export(folder, sections, password, setOf(activeProfile()), recordAsBackup = false, profileSettings = true)
+                .mapCatching { path ->
+                    _progress.value = SyncProgress.Transferring
+                    client.send(device.address, device.port, device.secret, File(path)).getOrThrow()
+                    paired.touch(device.id, device.address, device.port)
+                    _progress.value = SyncProgress.Done(received = null, sent = true)
+                }
+                .onFailure { _progress.value = SyncProgress.Failed(failureFor(it)) }
+        } finally {
+            folder.deleteRecursively()
         }
-        backups.export(folder, sections, password, setOf(activeProfile()), recordAsBackup = false, profileSettings = true)
-            .mapCatching { path ->
-                _progress.value = SyncProgress.Transferring
-                client.send(device.address, device.port, device.secret, File(path)).getOrThrow()
-                paired.touch(device.id, device.address, device.port)
-                _progress.value = SyncProgress.Done(received = null, sent = true)
-            }
-            .onFailure { _progress.value = SyncProgress.Failed(failureFor(it)) }
     }
 
     // --- automatic ------------------------------------------------------------------------------
@@ -504,8 +516,17 @@ class LocalSyncManager(
         _progress.value = SyncProgress.Idle
     }
 
-    /** Cache for sync payloads only, wiped before each export so one transfer cannot pick up another. */
+    /** Cache for sync payloads only. */
     private fun cacheDir(): File = File(appContext.cacheDir, "local-sync").apply { mkdirs() }
+
+    /** Emptied when this run's first export asks for it: only an earlier run can have left something there. */
+    private val outgoing by lazy { File(cacheDir(), "outgoing").apply { deleteRecursively() } }
+
+    /**
+     * A folder of its own for one export; whoever asks for it deletes it. Two can run at once, and the file
+     * that is sent and the one that is served have the same name but not the same key.
+     */
+    private fun outgoingFolder(): File = File(outgoing, UUID.randomUUID().toString()).apply { mkdirs() }
 
     private fun failureFor(t: Throwable): SyncFailure = when {
         t is LocalSyncHttpException && t.code == 401 -> SyncFailure.NotAuthorized

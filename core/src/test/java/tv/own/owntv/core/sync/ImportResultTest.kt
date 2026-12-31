@@ -128,6 +128,31 @@ class ImportResultTest {
         assertEquals(normal, importPlaylists(ImportBudget.of(BoxMemory.TINY), categoryIds = false))
     }
 
+    /** What the cut-short import stored is there and the playlist does not count as synced. "Music" is in a later portion. */
+    @Test
+    fun `a first import tried again gives no channel the row of another`() = runBlocking<Unit> {
+        val source = SourceEntity(id = 1, name = "Playlist", type = SourceType.M3U, url = "", epgUrl = "http://example.invalid")
+        db.sourceDao().insert(source)
+        val syncer = M3uSyncer(
+            context, db.sourceDao(), db.categoryDao(), db.channelDao(), db.movieDao(), db.seriesDao(), M3uParser(), HttpClient(OkHttpClient()), BulkInsertHelper(db), support(), ImportBudget(freshChunk = 2),
+        )
+        suspend fun load(vararg names: String): List<Map<String, Long>> {
+            val list = names.joinToString("", prefix = "#EXTM3U\n") { name ->
+                val address = "http://example.invalid/${name.replace(' ', '-')}"
+                "#EXTINF:-1 group-title=\"Live\",$name\n$address.ts\n#EXTINF:-1 tvg-type=\"movie\" group-title=\"Films\",$name\n$address.mp4\n"
+            }
+            syncer.sync(source.copy(url = folder.newFile().apply { writeText(list) }.path), SyncCounters(SyncContentTypes()) {}, SyncStatsCollector(1))
+            return listOf(db.channelDao().contentHashesForSource(1), db.movieDao().contentHashesForSource(1))
+                .map { rows -> rows.associate { it.remoteId.substringBefore('\u0001') to it.id } }
+        }
+        val before = load("One", "Two", "Three", "Music")
+        val after = load("Live, Love, Music", "Two", "Three", "Music")
+        for ((old, new) in before zip after) {
+            assertEquals(setOf("Live, Love, Music", "Two", "Three", "Music"), new.keys)
+            assertEquals(old["Music"], new["Music"])
+        }
+    }
+
     private fun importPlaylists(budget: ImportBudget, categoryIds: Boolean = true): String = runBlocking {
         val stored = ArrayList<String>()
         for ((id, vodOnly) in listOf(1L to false, 2L to true)) {

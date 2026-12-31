@@ -66,8 +66,7 @@ class HeroPreviewEngine(
         // release, so reaching here means no frame arrived.
         if (currentUrl != null) {
             android.util.Log.w(TAG, "Hero preview produced no frame in ${NO_FRAME_TIMEOUT_MS}ms — falling back to the poster")
-            stop()
-            _state.value = State.ERROR
+            end(State.ERROR)
         }
     }
 
@@ -81,7 +80,7 @@ class HeroPreviewEngine(
     var currentUrl: String? = null
         private set
 
-    private val listener = object : Player.Listener {
+    internal val listener = object : Player.Listener {
         override fun onPlaybackStateChanged(playbackState: Int) {
             if (currentUrl == null && playbackState != Player.STATE_IDLE) return
             when (playbackState) {
@@ -111,14 +110,7 @@ class HeroPreviewEngine(
             currentUrl?.let { url ->
                 if (status != null && LiveStreamQuirks.isSessionLimit(status)) LiveStreamQuirks.rememberSessionLimit(url)
             }
-            noFrameWatchdog.disarm()
-            hasStarted = false
-            currentUrl = null
-            player?.run {
-                stop()
-                clearMediaItems()
-            }
-            _state.value = State.ERROR
+            end(State.ERROR)
         }
     }
 
@@ -179,21 +171,18 @@ class HeroPreviewEngine(
             noFrameWatchdog.arm(NO_FRAME_TIMEOUT_MS)
         }.onFailure {
             android.util.Log.w(TAG, "Hero preview play failed for ${HttpClient.redactUrl(url)}", it)
-            hasStarted = false
-            currentUrl = null
-            player?.run {
-                stop()
-                clearMediaItems()
-            }
-            _state.value = State.ERROR
+            end(State.ERROR)
         }
     }
 
-    fun stop() {
+    fun stop() = end(State.IDLE)
+
+    /** Nothing plays any more, by request or after an error: on a weak box the player's time runs from here. */
+    private fun end(state: State) {
         noFrameWatchdog.disarm()
         currentUrl = null
         hasStarted = false
-        _state.value = State.IDLE
+        _state.value = state
         player?.run {
             stop()
             clearMediaItems()

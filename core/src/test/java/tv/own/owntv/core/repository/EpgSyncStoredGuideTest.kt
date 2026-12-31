@@ -1,9 +1,11 @@
 package tv.own.owntv.core.repository
 
 import android.content.Context
+import android.content.ContextWrapper
 import androidx.room.execSQL
 import androidx.room.useReaderConnection
 import androidx.room.useWriterConnection
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -70,6 +72,9 @@ class EpgSyncStoredGuideTest {
     @Volatile private var body = ByteArray(0)
     @Volatile private var missingBytes = 0
 
+    /** Happens whenever the repository looks for its saved guides. */
+    @Volatile private var whenCacheRead: (() -> Unit)? = null
+
     private lateinit var db: OwnTVDatabase
     private lateinit var repository: EpgRepository
     private val url = "http://127.0.0.1:${server.localPort}/guide.xml"
@@ -110,7 +115,12 @@ class EpgSyncStoredGuideTest {
             channelDao = db.channelDao(),
             customize = CustomizationStore(context, CategoryLockView(settings, CategoryUnlockSession(), db.categoryDao(), db.profileDao())),
             settings = settings,
-            context = context,
+            context = object : ContextWrapper(context) {
+                override fun getCacheDir(): File {
+                    whenCacheRead?.invoke()
+                    return super.getCacheDir()
+                }
+            },
             db = db,
             bulkInsertHelper = BulkInsertHelper(db),
             sourceDao = db.sourceDao(),
@@ -266,6 +276,30 @@ class EpgSyncStoredGuideTest {
         assertEquals(setOf("replay"), runBlocking { repository.fillFromCache(setOf("replay", "plain")) })
         assertEquals(listOf("two days ago", "a while ago", "on now, renamed", "later"), titles("replay"))
         assertEquals(listOf("two days ago", "a while ago", "on now", "next"), titles("plain"))
+    }
+
+    @Test
+    fun `a saved feed that cannot be read to its end replaces nothing`() {
+        // Long enough that part of it is read before the cut.
+        val filler = (0 until 5000).map { programme("stranger", it % 40, it % 40 + 1, "filler ${it * 7919L}") }
+        val whole = feed(programme("replay", -1, 1, "on now, renamed"), *filler.toTypedArray(), programme("replay", 1, 2, "next"))
+        val zipped = ByteArrayOutputStream().also { GZIPOutputStream(it).use { gz -> gz.write(whole.toByteArray()) } }.toByteArray()
+        cache.writeBytes(zipped.copyOf(zipped.size - 12))
+        assertEquals(emptySet<String>(), runBlocking { repository.fillFromCache(setOf("replay")) })
+        assertEquals(listOf("two days ago", "a while ago", "on now", "next"), titles("replay"))
+    }
+
+    @Test
+    fun `a gap fill that was stopped is done again the next time`() = runBlocking {
+        db.channelDao().insertAll(listOf(channel("new", catchup = false)))
+        cache.writeText(feed(programme("new", -1, 1, "on now"), channels = listOf("new")))
+        val stopped = launch(start = CoroutineStart.LAZY) { repository.fillGuideGapsForSource(1) }
+        whenCacheRead = { stopped.cancel() }
+        stopped.join()
+        whenCacheRead = null
+        assertTrue(stopped.isCancelled)
+        assertEquals(1, repository.fillGuideGapsForSource(1))
+        assertEquals(listOf("on now"), titles("new"))
     }
 
     @Test
