@@ -6,6 +6,7 @@ import android.util.Xml
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import org.xmlpull.v1.XmlPullParser
+import org.xmlpull.v1.XmlPullParserException
 import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
@@ -68,7 +69,12 @@ object XmltvParser {
         // unescaped &/< characters). KXmlParser's relaxed mode tolerates these instead of throwing
         // "END_TAG expected …" and aborting the whole sync over a single bad tag.
         runCatching { parser.setFeature("http://xmlpull.org/v1/doc/features.html#relaxed", true) }
-        parser.setInput(stream, null)
+        try {
+            parser.setInput(stream, null)
+        } catch (e: XmlPullParserException) {
+            // It already reads the first bytes to find the encoding, and wraps whatever goes wrong there.
+            throw e.detail as? GuideTooLargeException ?: e
+        }
         Log.d(TAG, "parse start channelFilterSize=${normalizedFilter?.size ?: 0}")
 
         var event = parser.eventType
@@ -451,9 +457,12 @@ object XmltvParser {
         }
     }
 
+    /** This box has no memory left to unpack the guide. The same download would end the same way again. */
+    class GuideTooLargeException(cause: Throwable) : IOException("Not enough memory to unpack the XZ guide", cause)
+
     /**
-     * A dictionary under the limit can still be more than the heap of a small box has left. That is a
-     * guide this box cannot unpack, so a failed sync, not a crash of the app.
+     * A dictionary under the limit can still be more than the heap of a small box has left. As an error of
+     * the feed it is recorded with its reason, where an [OutOfMemoryError] passes every handler of a sync.
      */
     private class RoomForXz(input: InputStream) : FilterInputStream(input) {
         override fun read(): Int = guarded { super.read() }
@@ -462,7 +471,7 @@ object XmltvParser {
         private inline fun guarded(read: () -> Int): Int = try {
             read()
         } catch (e: OutOfMemoryError) {
-            throw IOException("Not enough memory to unpack the XZ guide", e)
+            throw GuideTooLargeException(e)
         }
     }
 
