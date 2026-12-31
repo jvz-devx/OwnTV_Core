@@ -1,5 +1,7 @@
 package tv.own.owntv.core.jellyfin
 
+import androidx.compose.runtime.Immutable
+
 sealed interface JellyfinMusicFolder {
     data object Artists : JellyfinMusicFolder
     data object Recent : JellyfinMusicFolder
@@ -9,6 +11,7 @@ sealed interface JellyfinMusicFolder {
     data class Search(val query: String) : JellyfinMusicFolder
 }
 
+@Immutable
 data class JellyfinMusicItem(
     val id: String,
     val title: String,

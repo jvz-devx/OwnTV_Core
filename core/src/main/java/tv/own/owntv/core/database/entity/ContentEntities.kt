@@ -312,6 +312,7 @@ data class SeasonEntity(
         Index(value = ["seriesId", "remoteId"], unique = true),
     ],
 )
+@Immutable
 data class EpisodeEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val seriesId: Long,

@@ -1,5 +1,6 @@
 package tv.own.owntv.core.database.entity
 
+import androidx.compose.runtime.Immutable
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -265,6 +266,7 @@ data class UserDataTombstoneEntity(
         Index(value = ["profileId", "mediaType", "itemId"], unique = true),
     ],
 )
+@Immutable
 data class DownloadEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val profileId: Long,

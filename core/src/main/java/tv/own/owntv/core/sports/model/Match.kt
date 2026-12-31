@@ -1,5 +1,7 @@
 package tv.own.owntv.core.sports.model
 
+import androidx.compose.runtime.Immutable
+
 /** Where a match stands. ESPN's own `pre / in / post`, with the two ways a match does not happen split out. */
 enum class MatchState { PRE, IN, POST, POSTPONED, CANCELLED }
 
@@ -7,6 +9,7 @@ enum class MatchState { PRE, IN, POST, POSTPONED, CANCELLED }
  * A team, or a single athlete in tennis, MMA and racing ([isAthlete]). [id] is ESPN's, unique within a
  * sport. [country] is set for athletes, from ESPN's flag ("Georgia").
  */
+@Immutable
 data class Team(
     val id: String,
     val name: String,
@@ -45,6 +48,7 @@ data class MatchClock(val display: String, val period: Int, val overs: String? =
 data class Broadcast(val name: String, val market: String? = null)
 
 /** One thing that happened in a match, from a scoreboard's details or a summary's timeline. */
+@Immutable
 data class MatchEvent(
     val kind: Kind,
     val minute: String,
@@ -61,6 +65,7 @@ data class MatchEvent(
  * it was fetched under, which differs from the league for cricket (`cricket/all`, one feed for every
  * series). A racing session has no [competitors]; a match has two, home first.
  */
+@Immutable
 data class Match(
     val id: String,
     val sport: Sport,

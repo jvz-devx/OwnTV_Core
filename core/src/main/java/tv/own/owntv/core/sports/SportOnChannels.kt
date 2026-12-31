@@ -1,5 +1,6 @@
 package tv.own.owntv.core.sports
 
+import androidx.compose.runtime.Immutable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -19,6 +20,7 @@ enum class GuideSport {
 }
 
 /** One card in "Sport on your channels now" (the hub's middle row): a programme and every channel showing it. */
+@Immutable
 data class GuideSportItem(
     val sport: GuideSport,
     val title: String,

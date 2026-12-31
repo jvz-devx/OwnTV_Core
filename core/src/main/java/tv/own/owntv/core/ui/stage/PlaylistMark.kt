@@ -1,5 +1,6 @@
 package tv.own.owntv.core.ui.stage
 
+import androidx.compose.runtime.Immutable
 import java.util.Locale
 import tv.own.owntv.core.database.entity.SourceEntity
 
@@ -7,6 +8,7 @@ import tv.own.owntv.core.database.entity.SourceEntity
  * The short outlined mark that says which playlist a row comes from ("GOLD"), and its colour as an
  * ARGB long (core has no Compose `Color`; each app wraps it once). Shared by the TV and the phone.
  */
+@Immutable
 data class PlaylistMark(val text: String, val argb: Long) {
     companion object {
         /**

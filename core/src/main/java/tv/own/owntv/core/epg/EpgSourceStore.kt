@@ -1,6 +1,7 @@
 package tv.own.owntv.core.epg
 
 import android.content.Context
+import androidx.compose.runtime.Immutable
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
@@ -12,6 +13,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 /** A standalone XMLTV EPG feed (not tied to a playlist). Guide data merges into the shared tables. */
+@Immutable
 data class EpgSource(
     val id: Long,            // synthetic, always negative so it never collides with a Room source id
     val name: String,

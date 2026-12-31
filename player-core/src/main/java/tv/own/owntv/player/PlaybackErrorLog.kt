@@ -6,6 +6,7 @@ import android.content.Context
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import androidx.compose.runtime.Immutable
 import org.json.JSONArray
 import org.json.JSONObject
 import tv.own.owntv.core.network.HttpClient
@@ -43,6 +44,7 @@ object PlaybackErrorLog {
         }
     }
 
+    @Immutable
     data class Entry(
         val atMs: Long,
         val engine: String,

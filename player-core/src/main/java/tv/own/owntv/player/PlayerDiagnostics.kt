@@ -2,6 +2,7 @@ package tv.own.owntv.player
 
 import android.os.SystemClock
 import androidx.annotation.StringRes
+import androidx.compose.runtime.Immutable
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.util.concurrent.ConcurrentLinkedDeque
@@ -89,6 +90,7 @@ class PlayerDiagnostics {
 }
 
 /** Semantic decoder details for the media specification shown by the playback error renderer. */
+@Immutable
 sealed interface DecoderSpec {
     data class Hardware(val direct: Boolean = false) : DecoderSpec
     data class Software(val gpu: Boolean = false) : DecoderSpec
@@ -96,6 +98,7 @@ sealed interface DecoderSpec {
 }
 
 /** Technical media details. It deliberately carries values, not a locale-resolved sentence. */
+@Immutable
 data class MediaSpec(
     val codec: String?,
     val resolution: String?,
@@ -103,6 +106,7 @@ data class MediaSpec(
 )
 
 /** Typed playback failures. Fixed OwnTV wording is resolved by the Compose HUD; raw provider/engine text stays raw. */
+@Immutable
 sealed interface PlaybackFailure {
     data object Channel : PlaybackFailure
     data object LostConnection : PlaybackFailure
@@ -215,9 +219,11 @@ fun PlaybackFailure.describe(resolve: (Int, List<Any>) -> String): String {
  * [message] is the panel's own words (raw provider text, never translated; null when it gave none). The
  * sentence around it and the countdown wording belong to the presentation layer.
  */
+@Immutable
 data class ProviderBackOff(val httpCode: Int, val message: String?, val secondsLeft: Int)
 
 /** A playback failure broken into semantic reason, technical media details, and raw engine text. */
+@Immutable
 data class ErrorInfo(val reason: PlayerFailureReason?, val spec: MediaSpec?, val raw: String?)
 
 /**

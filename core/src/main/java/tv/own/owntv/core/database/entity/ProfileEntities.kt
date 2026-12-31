@@ -1,5 +1,6 @@
 package tv.own.owntv.core.database.entity
 
+import androidx.compose.runtime.Immutable
 import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
@@ -14,6 +15,7 @@ import tv.own.owntv.core.model.SourceType
  * locked profiles store only a salted PIN hash.
  */
 @Entity(tableName = "profiles")
+@Immutable
 data class ProfileEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String,
@@ -45,6 +47,7 @@ const val FOLLOW_GLOBAL_LATENCY_SECS = -1
     tableName = "sources",
     indices = [Index("type")],
 )
+@Immutable
 data class SourceEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String,

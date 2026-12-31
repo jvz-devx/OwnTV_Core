@@ -3,6 +3,7 @@ package tv.own.owntv.core.files
 import android.content.ContentResolver
 import android.net.Uri
 import android.provider.DocumentsContract
+import androidx.compose.runtime.Immutable
 import androidx.core.net.toUri
 import java.io.File
 import java.io.IOException
@@ -16,6 +17,7 @@ enum class FileSort { NAME, DATE, SIZE, TYPE }
 
 enum class FileViewMode { LIST, GRID }
 
+@Immutable
 data class LocalFile(
     val location: String,
     val name: String,

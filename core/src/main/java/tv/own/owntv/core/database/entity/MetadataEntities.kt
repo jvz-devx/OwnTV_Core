@@ -1,5 +1,6 @@
 package tv.own.owntv.core.database.entity
 
+import androidx.compose.runtime.Immutable
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -18,6 +19,7 @@ import androidx.room.PrimaryKey
     tableName = "metadata_cache",
     indices = [Index("tmdbId"), Index("updatedAt")],
 )
+@Immutable
 data class MetadataCacheEntity(
     @PrimaryKey val key: String,
     val tmdbId: Int,

@@ -1,5 +1,6 @@
 package tv.own.owntv.core.live
 
+import androidx.compose.runtime.Immutable
 import java.text.Normalizer
 
 /**
@@ -8,6 +9,7 @@ import java.text.Normalizer
  * source marks as superscript letters; each run of them is one tag. The country prefix is shown
  * once, as the "GROUPS · DE" heading, instead of on every row.
  */
+@Immutable
 data class ProviderName(val name: String, val tags: List<String>, val country: String?)
 
 object ProviderTags {

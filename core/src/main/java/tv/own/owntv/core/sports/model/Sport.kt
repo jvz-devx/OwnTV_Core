@@ -1,5 +1,7 @@
 package tv.own.owntv.core.sports.model
 
+import androidx.compose.runtime.Immutable
+
 /**
  * A sport as ESPN files it. [path] is the segment in ESPN's URLs (`/sports/<path>/<league>/…`).
  * Declaration order is the hub's chip order: the eight shown first, then the rest behind "+N".
@@ -40,6 +42,7 @@ enum class Sport(val path: String) {
  * [group] is ESPN's division id where the league's scoreboard otherwise answers only its ranked and
  * televised games (college: 50 is Division I basketball, 80 the top football division).
  */
+@Immutable
 data class League(
     val sport: Sport,
     val slug: String,

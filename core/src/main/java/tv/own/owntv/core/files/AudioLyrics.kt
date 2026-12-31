@@ -1,5 +1,6 @@
 package tv.own.owntv.core.files
 
+import androidx.compose.runtime.Immutable
 import tv.own.owntv.core.R
 
 data class LyricLine(val text: String, val timestampMs: Long? = null)
@@ -10,6 +11,7 @@ enum class LyricsSource(val labelRes: Int) {
     JELLYFIN(R.string.setup_jellyfin),
 }
 
+@Immutable
 data class AudioLyrics(val lines: List<LyricLine>, val source: LyricsSource) {
     fun currentLine(positionMs: Long): Int =
         lines.indexOfLast { (it.timestampMs ?: Long.MAX_VALUE) <= positionMs }

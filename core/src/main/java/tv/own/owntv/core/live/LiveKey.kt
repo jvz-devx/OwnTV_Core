@@ -1,6 +1,9 @@
 package tv.own.owntv.core.live
 
+import androidx.compose.runtime.Immutable
+
 /** Which set of channels a Live TV list is showing. */
+@Immutable
 sealed interface LiveKey {
     data object Favorites : LiveKey
     data object History : LiveKey

@@ -1,6 +1,7 @@
 package tv.own.owntv.core.sync.local
 
 import android.content.Context
+import androidx.compose.runtime.Immutable
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
@@ -29,6 +30,7 @@ private val SELF_ID_KEY = stringPreferencesKey("selfId")
  * [address] is the last address that worked, kept only as a hint: an IP handed out by a router is
  * not stable, so discovery is tried first and this is the fallback when the network will not answer.
  */
+@Immutable
 data class PairedDevice(
     val id: String,
     val name: String,
