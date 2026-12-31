@@ -31,15 +31,19 @@ data class PlayerBudget(
     val filmCeilingBytes: Long = 0L,
     /** What the box has. Only [BoxMemory.isWeak] boxes get smaller buffers than a 2 GB television. */
     val box: BoxMemory = if (lowSpec) BoxMemory.TV else BoxMemory.ROOMY,
-    /** mpv's two caches while the OS is short of memory, until the next load. */
+    /**
+     * mpv's two caches while the OS is short of memory, until the next load. A weak box gives back the past
+     * and a film's extra buffer, never what a channel needs to survive a hiccup: that is small already.
+     */
     val trimDemuxerBytes: String = TRIM_DEMUXER_BYTES,
     val trimBackBytes: String = TRIM_BACK_BYTES,
-    /** ExoPlayer's live buffer on the Java heap at the Balanced latency, and what it becomes after critical memory pressure. */
+    /** ExoPlayer's live buffer on the Java heap at the Balanced latency. */
     val liveBytes: Int = if (lowSpec) 16 * MIB_INT else 24 * MIB_INT,
+    /** The most of it after critical memory pressure. Below 3 GB [liveBytes] is less already: what is left to
+     *  give back is not worth a channel that stalls sooner. */
     val livePressedBytes: Int = 16 * MIB_INT,
-    /** The same two for one tile of Multiview, of which there can be four. */
-    val tileBytes: Int = liveBytes,
-    val tilePressedBytes: Int = livePressedBytes,
+    /** A tile of Multiview without the sound, of which there can be three. The one with it is what is watched. */
+    val mutedTileBytes: Int = liveBytes,
     /** The silent preview on Home. */
     val previewBytes: Int = liveBytes,
 ) {
@@ -50,9 +54,9 @@ data class PlayerBudget(
     val donatesForwardCache: Boolean get() = !box.isWeak
 
     /** The live buffer of an engine, before a chosen latency makes it deeper. */
-    fun liveBytes(isTile: Boolean, isPressed: Boolean): Int = when {
-        isTile -> if (isPressed) tilePressedBytes else tileBytes
-        else -> if (isPressed) livePressedBytes else liveBytes
+    fun liveBytes(isMutedTile: Boolean, isPressed: Boolean): Int {
+        val most = if (isPressed) minOf(liveBytes, livePressedBytes) else liveBytes
+        return if (isMutedTile) minOf(mutedTileBytes, most) else most
     }
 
     companion object {
@@ -96,9 +100,8 @@ data class PlayerBudget(
                 readaheadSecs = "10", cacheSecs = "30", lowSpec = true,
                 filmCeilingBytes = TINY_FILM_CEILING_BYTES,
                 box = box,
-                trimDemuxerBytes = "10MiB", trimBackBytes = "2MiB",
-                liveBytes = 10 * MIB_INT, livePressedBytes = 6 * MIB_INT,
-                tileBytes = 6 * MIB_INT, tilePressedBytes = 4 * MIB_INT,
+                trimDemuxerBytes = "16MiB", trimBackBytes = "2MiB",
+                liveBytes = 10 * MIB_INT, mutedTileBytes = 6 * MIB_INT,
                 previewBytes = 6 * MIB_INT,
             )
             BoxMemory.SMALL -> PlayerBudget(
@@ -106,9 +109,8 @@ data class PlayerBudget(
                 readaheadSecs = "10", cacheSecs = "30", lowSpec = true,
                 filmCeilingBytes = SMALL_FILM_CEILING_BYTES,
                 box = box,
-                trimDemuxerBytes = "16MiB", trimBackBytes = "4MiB",
-                liveBytes = 12 * MIB_INT, livePressedBytes = 8 * MIB_INT,
-                tileBytes = 8 * MIB_INT, tilePressedBytes = 6 * MIB_INT,
+                trimDemuxerBytes = "24MiB", trimBackBytes = "4MiB",
+                liveBytes = 12 * MIB_INT, mutedTileBytes = 8 * MIB_INT,
                 previewBytes = 8 * MIB_INT,
             )
             BoxMemory.TV -> PlayerBudget(

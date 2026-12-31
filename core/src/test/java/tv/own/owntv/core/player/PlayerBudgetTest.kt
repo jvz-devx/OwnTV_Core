@@ -30,9 +30,9 @@ class PlayerBudgetTest {
         assertEquals(PlayerBudget("256MiB", "64MiB", "60", "120", lowSpec = false, filmCeilingBytes = 512L * mib), budget(6 * gib))
         for (total in listOf(1_950_000_000, 3 * gib, 6 * gib)) budget(total).run {
             val live = if (lowSpec) 16 * mib else 24 * mib
-            for (isTile in listOf(false, true)) {
-                assertEquals(live, liveBytes(isTile, isPressed = false))
-                assertEquals(16 * mib, liveBytes(isTile, isPressed = true))
+            for (isMutedTile in listOf(false, true)) {
+                assertEquals(live, liveBytes(isMutedTile, isPressed = false))
+                assertEquals(16 * mib, liveBytes(isMutedTile, isPressed = true))
             }
             assertEquals("24MiB", trimDemuxerBytes)
             assertEquals("8MiB", trimBackBytes)
@@ -41,14 +41,16 @@ class PlayerBudgetTest {
     }
 
     @Test
-    fun `a weak box holds less, and less again under pressure`() {
+    fun `a weak box holds less, and pressure never takes what a channel lives on`() {
         for (total in listOf(980_000_000L, 1_480_000_000L)) budget(total).run {
             assertTrue(lowSpec)
             assertFalse(donatesForwardCache)
-            assertTrue(liveBytes(isTile = false, isPressed = false) < 16 * mib)
-            for (isTile in listOf(false, true)) {
-                assertTrue(liveBytes(isTile, isPressed = true) < liveBytes(isTile, isPressed = false))
+            assertTrue(liveBytes(isMutedTile = false, isPressed = false) < 16 * mib)
+            assertTrue(liveBytes(isMutedTile = true, isPressed = false) < liveBytes)
+            for (isMutedTile in listOf(false, true)) {
+                assertEquals(liveBytes(isMutedTile, isPressed = false), liveBytes(isMutedTile, isPressed = true))
             }
+            assertEquals(demuxerMaxBytes, trimDemuxerBytes)
         }
     }
 

@@ -104,27 +104,28 @@ class LivePreviewEngine(
      *  be changed afterwards, so this is what [play] compares against to decide on a rebuild. */
     @Volatile private var builtLoadControl: LiveBuffer.LoadControlMs? = null
 
-    /** Set by [onMemoryPressure]; from then on this engine builds with the box's smaller byte target. */
+    /** Set by [onMemoryPressure]; from then on this engine builds with [PlayerBudget.livePressedBytes] at most. */
     @Volatile private var memoryPressure = false
     /** The byte target the current [player] was built with, before the latency setting scales it. */
     @Volatile internal var builtLiveBytes = 0
         private set
 
-    /** One tile of several, so its buffer is a share of the memory and not all of it. Set before the first tune. */
+    /** One tile of several: while it is tuned without the sound, its buffer is only a share. Set before the first tune. */
     internal var isTile = false
 
     /**
      * The OS reported critical memory pressure. A built LoadControl cannot shrink, so the next tune
-     * rebuilds the player with the box's smaller byte target (the same check that rebuilds on a changed
+     * rebuilds the player with the smaller byte target (the same check that rebuilds on a changed
      * buffer setting); the channel playing now is left alone rather than cut. Lasts for the life of
-     * this engine — a device that hit critical pressure once is likely to again. A 2 GB television has
-     * one target for both ([PlayerBudget.livePressedBytes]), so nothing is rebuilt there.
+     * this engine — a device that hit critical pressure once is likely to again. Only a box of 3 GB and
+     * more has a smaller target ([PlayerBudget.livePressedBytes]), so nothing is rebuilt below that.
      */
     fun onMemoryPressure() {
         if (memoryPressure) return
         memoryPressure = true
-        LiveDiagnosticsLog.event("critical memory pressure — the next tune gets the smaller buffer")
+        LiveDiagnosticsLog.event("critical memory pressure")
     }
+
     /** The live-edge depth this tune should use: the playlist's override if it set one, else the global
      *  Live latency setting. Null either way means Balanced — engine defaults, no target offset. */
     private fun effectiveLiveBufferSecs(): Int? = liveBufferOverride?.secs ?: liveBufferSecs
@@ -174,7 +175,7 @@ class LivePreviewEngine(
     private fun budget(): PlayerBudget = playerBudget ?: PlayerBudget.of(context).also { playerBudget = it }
 
     /** What the buffer may hold on this box now, before the latency setting scales it. */
-    private fun liveBytes(): Int = budget().liveBytes(isTile, memoryPressure)
+    private fun liveBytes(): Int = budget().liveBytes(isMutedTile = isTile && muted, isPressed = memoryPressure)
     private var surface: Surface? = null
     private var muted: Boolean = true
     // Volume-0 is NOT a reliable mute. When the TV/AVR declares AC3/E-AC3/DTS support, MediaCodecAudioRenderer

@@ -67,7 +67,7 @@ class WeakBoxTest {
     private fun critical() { engines.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL); h.settle() }
 
     // Port 1 answers nobody: enough to have a player built and asked to play.
-    private fun tune(engine: LivePreviewEngine, channel: Int) { engine.play("http://127.0.0.1:1/$channel", muted = true); h.idle() }
+    private fun tune(engine: LivePreviewEngine, channel: Int, muted: Boolean = true) { engine.play("http://127.0.0.1:1/$channel", muted); h.idle() }
 
     private fun memory(availMib: Long) {
         val info = ActivityManager.MemoryInfo().apply { availMem = availMib shl 20; threshold = 100L shl 20; totalMem = 1L shl 30 }
@@ -94,7 +94,7 @@ class WeakBoxTest {
         assertEquals("8MiB", h.core.props["demuxer-max-back-bytes"])
         assertEquals("no", h.core.props["demuxer-donate-buffer"])
         engines.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW); h.settle()
-        assertEquals("10MiB", h.core.props["demuxer-max-bytes"])
+        assertEquals("what is ahead stays", "16MiB", h.core.props["demuxer-max-bytes"])
         assertEquals("2MiB", h.core.props["demuxer-max-back-bytes"])
         h.playFilm("http://h/1.mkv")
         assertEquals("16MiB", h.core.props["demuxer-max-bytes"])
@@ -179,35 +179,32 @@ class WeakBoxTest {
     // --- ExoPlayer live ---
 
     @Test
-    fun `critical pressure makes the next channel's buffer smaller on a weak box`() {
-        box(tiny)
-        tune(live, 1)
-        assertEquals(10 * mib, live.builtLiveBytes)
-        critical()
-        assertEquals("the channel playing now is left alone", 1, players.size)
-        tune(live, 2)
-        assertEquals(6 * mib, live.builtLiveBytes)
-        tune(live, 3)
-        assertEquals("rebuilt once", 2, players.size)
+    fun `a channel keeps its buffer and its player through every kind of pressure`() {
+        for ((budget, bytes) in listOf(tiny to 10 * mib, tv to 16 * mib)) {
+            players.clear()
+            box(budget)
+            tune(live, 1)
+            critical()
+            engines.onAppBackgrounded()
+            engines.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_COMPLETE)
+            engines.onAppForegrounded()
+            tune(live, 2)
+            assertEquals(bytes, live.builtLiveBytes)
+            assertEquals(1, players.size)
+        }
     }
 
     @Test
-    fun `a 2 GB television keeps its live player`() {
-        box(tv)
-        tune(live, 1)
-        critical()
-        tune(live, 2)
-        assertEquals(16 * mib, live.builtLiveBytes)
-        assertEquals(1, players.size)
-    }
-
-    @Test
-    fun `a tile of Multiview gets a share`() {
+    fun `a tile of Multiview without the sound gets a share`() {
         box(tiny)
-        repeat(4) { tune(pool.engineFor(it), it) }
-        assertEquals(List(4) { 6 * mib }, List(4) { pool.peek(it)!!.builtLiveBytes })
+        pool.engineFor(0)
+        pool.giveSoundTo(0)
+        repeat(4) { tune(pool.engineFor(it), it, muted = it != 0) }
+        assertEquals(listOf(10 * mib, 6 * mib, 6 * mib, 6 * mib), List(4) { pool.peek(it)!!.builtLiveBytes })
         pool.giveSoundTo(2)
         assertEquals("moving the sound rebuilds nothing", 4, players.size)
+        tune(pool.engineFor(2), 9, muted = false)
+        assertEquals("the next channel in that tile has the full buffer", 10 * mib, pool.peek(2)!!.builtLiveBytes)
     }
 
     // --- the preview on Home ---
