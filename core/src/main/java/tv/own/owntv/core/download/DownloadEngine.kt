@@ -10,6 +10,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -551,6 +552,8 @@ class DownloadEngine(
         try {
             target.openOutput(append = existing > 0).use { out ->
                 while (written < total) {
+                    // Also with blocks waiting: a stop does not first write all of them.
+                    ensureActive()
                     // Write every block that is next in line.
                     val block = blocks.next(written)
                     if (block != null) {
@@ -584,7 +587,11 @@ class DownloadEngine(
                         lastRampAt = now
                         if (ramp.shouldAdd(workers.size, cap, speed)) wanted = workers.size + 1
                     }
-                    while (workers.count { it.isActive && !it.isCancelled } < wanted && blocks.moreToFetch) startWorker()
+                    while (workers.count { it.isActive && !it.isCancelled } < wanted && blocks.moreToFetch) {
+                        // Once stopped, a new worker is cancelled from the start and this would never have enough.
+                        ensureActive()
+                        startWorker()
+                    }
                 }
             }
         } finally {

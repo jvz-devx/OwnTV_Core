@@ -15,13 +15,16 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import tv.own.owntv.core.database.dao.DownloadDao
@@ -188,6 +191,17 @@ class DownloadEngineRunTest {
         assertEquals(DownloadStatus.RUNNING, row.status)
         assertEquals(file.length(), row.downloadedBytes)
         work.cancel()
+    }
+
+    @Test
+    fun `a download in pieces that is stopped while it reports its progress ends`() = runBlocking {
+        film = Random(7).nextBytes(50_000_000)
+        val work = scope.launch {
+            val drain = coroutineContext.job
+            engine.drainQueue { drain.cancel() }
+        }
+        assertNotNull("still running", withTimeoutOrNull(10_000) { work.join() })
+        assertTrue("${file.length()} bytes", file.length() < film.size)
     }
 
     /** Counts the requests that are open at the same time, beyond the first one that only asks for the size. */
