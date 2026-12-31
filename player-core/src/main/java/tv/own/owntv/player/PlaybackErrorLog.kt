@@ -11,6 +11,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import tv.own.owntv.core.network.HttpClient
 import java.io.File
+import java.util.concurrent.Callable
 
 /**
  * Small rolling on-disk history of playback failures (last [MAX] entries), so a user who dismissed
@@ -114,6 +115,9 @@ object PlaybackErrorLog {
 
     private val io = oneThread("owntv-errorlog")
 
+    /** The number of entries in the file, or null when it has to be read for it. Only used on [io]. */
+    private var size: Int? = null
+
     private fun file(context: Context) = File(context.filesDir, FILE_NAME)
 
     /** Append an error (fire-and-forget; trims to the newest [MAX]). */
@@ -186,7 +190,7 @@ object PlaybackErrorLog {
     private fun append(context: Context, entry: Entry) {
         val appContext = context.applicationContext
         io.execute {
-            runCatching {
+            size = runCatching {
                 // A truncated or corrupt file must not silence logging for good: the read used to throw
                 // inside the same runCatching as the write, so every later error was swallowed too and the
                 // Settings log stayed frozen on whatever it held. Start a fresh log instead.
@@ -195,8 +199,10 @@ object PlaybackErrorLog {
                     emptyList()
                 }.toMutableList()
                 entries.add(entry)
-                writeSync(appContext, entries.takeLast(MAX))
-            }
+                val kept = entries.takeLast(MAX)
+                writeSync(appContext, kept)
+                kept.size
+            }.getOrNull() // a failed write can leave anything, so the next count looks
         }
     }
 
@@ -206,6 +212,15 @@ object PlaybackErrorLog {
 
     /** Newest-first list for the Settings viewer. Safe to call from a coroutine on Dispatchers.IO. */
     fun read(context: Context): List<Entry> = runCatching { readSync(context).reversed() }.getOrDefault(emptyList())
+
+    /**
+     * How many entries [read] gives, without reading the file each time. It waits its turn behind the
+     * appends, so it counts those too; call it from a coroutine on Dispatchers.IO.
+     */
+    fun count(context: Context): Int {
+        val appContext = context.applicationContext
+        return io.submit(Callable { size ?: read(appContext).size.also { size = it } }).get()
+    }
 
     /**
      * Clear the log. Queued on the same single thread the appends use, so an append that had already read
@@ -218,6 +233,7 @@ object PlaybackErrorLog {
         val queued = runCatching {
             io.execute {
                 runCatching { file(appContext).delete() }
+                size = null
                 done.countDown()
             }
         }.isSuccess
