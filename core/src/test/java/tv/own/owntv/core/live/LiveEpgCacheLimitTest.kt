@@ -1,5 +1,8 @@
 package tv.own.owntv.core.live
 
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -24,6 +27,7 @@ import tv.own.owntv.core.parser.XtreamClient
 import tv.own.owntv.core.stalker.StalkerAuthManager
 import tv.own.owntv.core.stalker.StalkerClient
 import tv.own.owntv.core.stalker.StreamUrlResolver
+import java.io.IOException
 import java.util.concurrent.ConcurrentLinkedQueue
 
 /** The two guide caches end at 500 channels, and the channel used longest ago is the one that goes. What was dropped stays away. */
@@ -88,6 +92,27 @@ class LiveEpgCacheLimitTest {
             asked.clear()
             for (offset in listOf(0, 0, 60, 60)) ask(offset)
             assertEquals("once for each offset", listOf("1", "1"), asked.toList())
+        }
+    }
+
+    @Test
+    fun `a question broken off halfway leaves no empty answer behind`() = runBlocking<Unit> {
+        insertSource()
+        val channel = ChannelEntity(id = 1, sourceId = 1, name = "C1", streamUrl = "u", remoteId = "1")
+        val asks = listOf<suspend () -> Unit>(
+            { reader.nowNext(channel, SectionCustomizations(), 0) },
+            { reader.providerProgrammes(channel, SectionCustomizations(), 0) },
+        )
+        for (ask in asks) {
+            asked.clear()
+            val left = launch(Dispatchers.Default, CoroutineStart.LAZY) { ask() }
+            meanwhile = {
+                left.cancel()
+                throw IOException("closed")
+            }
+            left.join()
+            repeat(2) { ask() }
+            assertEquals("asked again once, then kept", listOf("1", "1"), asked.toList())
         }
     }
 

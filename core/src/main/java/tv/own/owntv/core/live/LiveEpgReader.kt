@@ -2,6 +2,8 @@ package tv.own.owntv.core.live
 
 import android.util.LruCache
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import tv.own.owntv.core.CorePerf
@@ -196,6 +198,8 @@ class LiveEpgReader(
             }.getOrNull().orEmpty()
             else -> return null
         }
+        // Left while the provider was asked: that is no answer, and must not be kept as an empty one.
+        currentCoroutineContext().ensureActive()
         // The provider's own guide needs the same shift as the stored one — same channel, same clock.
         return if (shift == 0) raw else raw.map {
             it.copy(startMs = it.startMs + shift * 60_000L, stopMs = it.stopMs + shift * 60_000L)
