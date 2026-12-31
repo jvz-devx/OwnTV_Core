@@ -399,25 +399,29 @@ interface SeriesDao {
     @Query("SELECT * FROM episodes WHERE id = :id")
     suspend fun getEpisodeById(id: Long): EpisodeEntity?
 
+    @Query("SELECT * FROM episodes WHERE id IN (:ids)")
+    suspend fun getEpisodesByIds(ids: List<Long>): List<EpisodeEntity>
+
     @Query("SELECT * FROM episodes WHERE seriesId = :seriesId ORDER BY seasonNumber ASC, episodeNumber ASC")
     fun episodesBySeries(seriesId: Long): Flow<List<EpisodeEntity>>
 
     /**
      * Per show, the episode this profile watched last with its position, the last watched show first.
-     * Of two positions saved in the same millisecond the later row wins.
+     * Of two positions saved in the same millisecond the later row wins. Shows not watched after [since]
+     * are left out before anything is ranked; that cannot change which episode is a show's last.
      */
     @Query(
         "WITH ranked AS (SELECT p.id AS progressId, e.id AS episodeId, " +
             "ROW_NUMBER() OVER (PARTITION BY e.seriesId ORDER BY p.updatedAt DESC, p.id DESC) AS place " +
             "FROM playback_progress p JOIN episodes e ON e.id = p.itemId " +
-            "WHERE p.profileId = :profileId AND p.mediaType = 'EPISODE') " +
+            "WHERE p.profileId = :profileId AND p.mediaType = 'EPISODE' AND p.updatedAt > :since) " +
             "SELECT e.*, p.id AS progress_id, p.profileId AS progress_profileId, p.mediaType AS progress_mediaType, " +
             "p.itemId AS progress_itemId, p.positionMs AS progress_positionMs, p.durationMs AS progress_durationMs, " +
             "p.updatedAt AS progress_updatedAt " +
             "FROM ranked r JOIN playback_progress p ON p.id = r.progressId JOIN episodes e ON e.id = r.episodeId " +
             "WHERE r.place = 1 ORDER BY p.updatedAt DESC, p.id DESC",
     )
-    suspend fun latestEpisodes(profileId: Long): List<LatestEpisode>
+    suspend fun latestEpisodes(profileId: Long, since: Long = Long.MIN_VALUE): List<LatestEpisode>
 
     @Query("SELECT COUNT(*) FROM episodes WHERE seriesId = :seriesId")
     suspend fun episodeCount(seriesId: Long): Int

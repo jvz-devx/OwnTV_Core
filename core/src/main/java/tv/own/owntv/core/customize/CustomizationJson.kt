@@ -18,7 +18,7 @@ internal object CustomizationJson {
                 // An older "catOrder" list held every category of the rail, so nothing could follow the
                 // sort chip; it is dropped and only moves made from now on keep a position.
                 categoryPositions = o.optJSONObject("catPos").toIntMap(),
-                epgMatches = o.optJSONObject("epgMatch").toStringMap(),
+                epgMatches = o.optJSONObject("epgMatch").toStringMap(StoredMatches()),
                 epgShifts = o.optJSONObject("epgShift").toStringMap(),
                 customCategories = o.optJSONArray("customCats").toCustomCategories(),
                 movedFromOrigin = o.optJSONObject("movedFrom").toStringMap(),
@@ -77,9 +77,8 @@ internal object CustomizationJson {
 
     private fun JSONArray?.toStringSet(): Set<String> = toStringList().toSet()
 
-    private fun JSONObject?.toStringMap(): Map<String, String> {
+    private fun JSONObject?.toStringMap(out: HashMap<String, String> = HashMap()): Map<String, String> {
         if (this == null) return emptyMap()
-        val out = HashMap<String, String>()
         keys().forEach { k -> out[k] = getString(k) }
         return out
     }

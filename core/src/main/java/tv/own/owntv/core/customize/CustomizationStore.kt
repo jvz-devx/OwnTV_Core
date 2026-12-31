@@ -136,15 +136,9 @@ class EpgMatchResolver(private val matches: Map<String, String>) {
         /** Compared by identity, so no stored guide id can be taken for it. */
         private val NONE = String(CharArray(0))
 
-        @Volatile
-        private var last: EpgMatchResolver? = null
-
-        /**
-         * The resolver of this very map. A section that is copied to add its open locks keeps the same map
-         * of matches, so the pages share one resolver and what it remembers.
-         */
+        /** The lookup of [matches]: the one the map brings itself when it came out of the store. */
         internal fun of(matches: Map<String, String>): EpgMatchResolver =
-            last?.takeIf { it.matches === matches } ?: EpgMatchResolver(matches).also { last = it }
+            (matches as? StoredMatches)?.resolver ?: EpgMatchResolver(matches)
 
         private val NUMBER_WORDS = arrayOf("one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten")
 
@@ -169,6 +163,15 @@ class EpgMatchResolver(private val matches: Map<String, String>) {
             return false
         }
     }
+}
+
+/**
+ * The guide matches of a stored section, with their lookup. A section that is copied to add its open locks
+ * keeps the same map, so all pages share one lookup and the names it remembers, whatever other profiles
+ * read in between. It goes when the section goes. Filled once by [CustomizationJson], never changed.
+ */
+internal class StoredMatches : HashMap<String, String>() {
+    val resolver: EpgMatchResolver by lazy { EpgMatchResolver(this) }
 }
 
 /**

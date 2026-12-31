@@ -61,6 +61,11 @@ class StartedTitlesTest {
         assertEquals(latest.map { it.episode.id }, latest.map { it.progress.itemId })
         assertEquals(db.progressDao().get(1, MediaType.EPISODE, 21), latest.first().progress)
         assertEquals(db.seriesDao().getEpisodeById(21), latest.first().episode)
+
+        // A moment before, between and at the positions: always the same rows, without the older shows.
+        for (since in listOf(0L, 39L, 40L, 49L, 50L, 69L, 70L)) {
+            assertEquals("since $since", latest.filter { it.progress.updatedAt > since }, db.seriesDao().latestEpisodes(1, since))
+        }
     }
 
     @Test

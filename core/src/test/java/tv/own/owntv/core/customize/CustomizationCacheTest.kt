@@ -119,9 +119,28 @@ class CustomizationCacheTest {
     }
 
     @Test
-    fun `copies of a section share the lookup of its guide matches`() {
-        val section = SectionCustomizations(epgMatches = mapOf("1:5" to "a"), lockedCategories = setOf("1:5"))
-        assertSame(section.epgMatchResolver, section.withLocks(hasPin = true, unlocked = emptySet()).epgMatchResolver)
+    fun `copies of a section share the lookup of its guide matches, whoever reads in between`() = runBlocking {
+        for (profile in 2L..3L) db.profileDao().insert(ProfileEntity(id = profile, name = "P$profile", avatarColor = 0))
+        store.setEpgMatch(1, MediaType.LIVE, "1:5", "a")
+        store.setCategoryLocked(1, MediaType.LIVE, "1:5", locked = true)
+        settings.setCustomizePin(1, "1234")
+        store.setEpgMatch(2, MediaType.LIVE, "1:5", "b")
+        val stored = store.observe(1, MediaType.LIVE).first()
+        val first = store.observeVisible(1, MediaType.LIVE).first()
+        assertNotSame("the locks make a copy", stored, first)
+        assertSame(stored.epgMatchResolver, first.epgMatchResolver)
+
+        // What the clean-up of the guide does: ask every profile, one with other matches and one with none.
+        val channel = ChannelEntity(sourceId = 1, remoteId = "5", name = "Five", streamUrl = "u")
+        assertEquals("b", store.observe(2, MediaType.LIVE).first().epgMatchResolver.epgIdFor(channel))
+        assertEquals(null, store.observe(3, MediaType.LIVE).first().epgMatchResolver.epgIdFor(channel))
+        val second = store.observeVisible(1, MediaType.LIVE).first()
+        assertNotSame(first, second)
+        assertSame(first.epgMatchResolver, second.epgMatchResolver)
+        assertEquals("a", second.epgMatchResolver.epgIdFor(channel))
+
+        store.setEpgMatch(1, MediaType.LIVE, "1:5", "c")
+        assertEquals("an edit has its own lookup", "c", store.observeVisible(1, MediaType.LIVE).first().epgMatchResolver.epgIdFor(channel))
     }
 
     /** The lookup as it was before it skipped names and remembered answers. */

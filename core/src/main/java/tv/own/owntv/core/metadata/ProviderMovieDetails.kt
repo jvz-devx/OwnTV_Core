@@ -7,6 +7,7 @@ import tv.own.owntv.core.database.dao.MovieDao
 import tv.own.owntv.core.database.dao.SourceDao
 import tv.own.owntv.core.database.entity.MovieEntity
 import tv.own.owntv.core.model.SourceType
+import tv.own.owntv.core.parser.XtVodInfo
 import tv.own.owntv.core.parser.XtreamClient
 
 /**
@@ -46,10 +47,22 @@ class ProviderMovieDetails(
                 android.util.Log.w(TAG, "get_vod_info failed for film ${movie.id}: ${e.javaClass.simpleName}")
                 return@withLock current
             }
+            // A write renews every film list and count, so one that adds nothing is not made.
+            if (current.filledWith(info) == current) return@withLock current
             movies.fillDetails(current.id, info.plot, info.year, info.rating, info.durationSecs, info.backdropUrl, info.posterUrl)
             movies.getById(current.id) ?: current
         }
     }
+
+    /** The row [MovieDao.fillDetails] would leave. */
+    private fun MovieEntity.filledWith(info: XtVodInfo): MovieEntity = copy(
+        plot = if (plot.isNullOrEmpty()) info.plot ?: plot else plot,
+        year = year ?: info.year,
+        rating = rating ?: info.rating,
+        durationSecs = durationSecs ?: info.durationSecs,
+        backdropUrl = if (backdropUrl.isNullOrEmpty()) info.backdropUrl ?: backdropUrl else backdropUrl,
+        posterUrl = if (posterUrl.isNullOrEmpty()) info.posterUrl ?: posterUrl else posterUrl,
+    )
 
     private companion object {
         const val TAG = "ProviderMovieDetails"

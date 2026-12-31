@@ -80,6 +80,10 @@ interface ProgressDao {
     @Query("SELECT * FROM playback_progress WHERE profileId = :profileId AND mediaType = :type")
     suspend fun getForProfileType(profileId: Long, type: MediaType): List<PlaybackProgressEntity>
 
+    /** What this profile watched last comes first; of two saved in the same millisecond, the earlier row. */
+    @Query("SELECT * FROM playback_progress WHERE profileId = :profileId AND mediaType = :type ORDER BY updatedAt DESC, id ASC")
+    suspend fun newestFirst(profileId: Long, type: MediaType): List<PlaybackProgressEntity>
+
     /** The episodes of one series that have a resume position — the ids whose removal is recorded. */
     @Query(
         "SELECT itemId FROM playback_progress WHERE profileId = :profileId AND mediaType = 'EPISODE' " +

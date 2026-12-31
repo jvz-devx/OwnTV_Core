@@ -2,6 +2,7 @@ package tv.own.owntv.core.content
 
 import java.text.Normalizer
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import tv.own.owntv.core.customize.CustomizeKeys
 import tv.own.owntv.core.database.dao.CategoryDao
 import tv.own.owntv.core.database.dao.ProfileDao
@@ -29,11 +30,24 @@ object AdultCategoryClassifier {
         Regex("\\brated\\s+r\\b"),
     )
 
+    private val combiningMarks = Regex("\\p{M}+")
+    private val separators = Regex("[^\\p{L}\\p{N}+]")
+    private val spaces = Regex("\\s+")
+
+    /** The answer per name: on a child's profile every list asks for all categories again. */
+    private val answers = ConcurrentHashMap<String, Boolean>()
+
     fun isAdult(categoryName: String?): Boolean {
         if (categoryName.isNullOrBlank()) return false
+        answers[categoryName]?.let { return it }
+        if (answers.size >= MAX_ANSWERS) answers.clear()
+        return classify(categoryName).also { answers[categoryName] = it }
+    }
+
+    private fun classify(categoryName: String): Boolean {
         val raw = compact(categoryName.lowercase(Locale.ROOT))
         val withoutMarks = Normalizer.normalize(categoryName, Normalizer.Form.NFKD)
-            .replace(Regex("\\p{M}+"), "")
+            .replace(combiningMarks, "")
         val normalized = compact(withoutMarks.lowercase(Locale.ROOT))
         return listOf(raw, normalized).distinct().any { candidate ->
             val withoutSafePhrases = safeExceptions.fold(candidate) { value, exception ->
@@ -70,7 +84,10 @@ object AdultCategoryClassifier {
     }
 
     private fun compact(value: String): String = value
-            .replace(Regex("[^\\p{L}\\p{N}+]"), " ")
-            .replace(Regex("\\s+"), " ")
+            .replace(separators, " ")
+            .replace(spaces, " ")
             .trim()
+
+    /** More categories than the playlists of one profile have. */
+    private const val MAX_ANSWERS = 4_000
 }
