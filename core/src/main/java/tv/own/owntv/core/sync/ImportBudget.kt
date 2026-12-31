@@ -5,8 +5,9 @@ import tv.own.owntv.core.database.BulkInsertHelper
 import tv.own.owntv.core.player.BoxMemory
 
 /**
- * How much of a playlist or guide an import holds at a time. What it stores is the same on every box; a
- * weak one, where the heap of the app is 96 to 128 MB, only writes it in smaller portions.
+ * How much of a playlist an import holds at a time. What it stores is the same on every box; a weak one,
+ * where the heap of the app is 96 to 128 MB, only writes it in smaller portions. A guide keeps one size:
+ * smaller portions hardly lowered its peak and cost up to four times as many transactions.
  */
 internal data class ImportBudget(
     /** Rows per write on a first import, and on a re-sync. */
