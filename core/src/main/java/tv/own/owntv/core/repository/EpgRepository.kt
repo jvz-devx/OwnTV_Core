@@ -857,6 +857,8 @@ class EpgRepository(
         }
         val variants = GuideIdVariants.byBase(keys)
         val filled = HashSet<String>()
+        // Read only in part: what it gave would take the place of a whole schedule.
+        val failed = HashSet<Long>()
         ProgrammeStash(context.cacheDir).use { stash ->
             for ((storeId, file) in storeFiles) {
                 val feedDedupe = FeedDedupe()
@@ -876,11 +878,16 @@ class EpgRepository(
                             channelFilter = keys + variants.keys,
                         )
                     }
-                }.onFailure { Log.w("EpgRepository", "cacheFill parse failed storeId=$storeId (other sources unaffected)", it) }
+                }.onFailure {
+                    if (it is CancellationException) throw it
+                    failed += storeId
+                    Log.w("EpgRepository", "cacheFill parse failed storeId=$storeId (other sources unaffected)", it)
+                }
             }
 
             for (key in stash.channels) {
-                val rows = stash.rows(key)
+                val rows = stash.rows(key).let { all -> if (failed.isEmpty()) all else all.filter { it.sourceId !in failed } }
+                if (rows.isEmpty()) continue
                 // Only what the copy covers makes way for it: a store whose copy lacks the channel keeps its
                 // rows, and so does the past from before the copy begins, which no download brings back.
                 writeProgrammes(rows) {

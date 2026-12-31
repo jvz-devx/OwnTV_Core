@@ -269,6 +269,17 @@ class EpgSyncStoredGuideTest {
     }
 
     @Test
+    fun `a saved feed that cannot be read to its end replaces nothing`() {
+        // Long enough that part of it is read before the cut.
+        val filler = (0 until 5000).map { programme("stranger", it % 40, it % 40 + 1, "filler ${it * 7919L}") }
+        val whole = feed(programme("replay", -1, 1, "on now, renamed"), *filler.toTypedArray(), programme("replay", 1, 2, "next"))
+        val zipped = ByteArrayOutputStream().also { GZIPOutputStream(it).use { gz -> gz.write(whole.toByteArray()) } }.toByteArray()
+        cache.writeBytes(zipped.copyOf(zipped.size - 12))
+        assertEquals(emptySet<String>(), runBlocking { repository.fillFromCache(setOf("replay")) })
+        assertEquals(listOf("two days ago", "a while ago", "on now", "next"), titles("replay"))
+    }
+
+    @Test
     fun `a failed first sync leaves the source unsynced`() = runBlocking {
         val store = EpgSourceStore(context)
         val source = store.add("Guide", url)
