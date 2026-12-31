@@ -18,6 +18,9 @@ internal data class ImportBudget(
      * each phase with one bulk request, so this is three requests, not three streams, and a panel's
      * `max_connections` limit counts streams. Raise it no further: the per-category fallback fans out
      * underneath this, and a panel that rate-limits answers 429.
+     *
+     * Counted per playlist, not per box: with one count for all, a slow panel would hold up the channels of
+     * every other playlist, and a sync that only waits still uses up the ten minutes its job may run.
      */
     val phases: Int = 3,
 ) {

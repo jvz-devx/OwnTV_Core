@@ -1,10 +1,12 @@
 package tv.own.owntv.core.sync
 
 import android.content.Context
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -34,6 +36,8 @@ import tv.own.owntv.core.stalker.StalkerAuthManager
 import tv.own.owntv.core.stalker.StalkerClient
 import tv.own.owntv.core.stalker.StalkerEpgLoader
 import java.io.File
+import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * What an import leaves in the database, row by row, against digests recorded before the importers were made
@@ -166,6 +170,41 @@ class ImportResultTest {
     @Test
     fun `an Xtream catalogue is stored as before in the small portions of a weak box`() =
         assertEquals(XTREAM.trim(), importPanel(ImportBudget.of(BoxMemory.TINY)))
+
+    /** On the dispatcher a sync really runs on: in one thread the parts always take their turns in order. */
+    @Test
+    fun `a weak box asks a panel for its channels first`() = runBlocking<Unit>(Dispatchers.IO) {
+        val asked = Collections.synchronizedList(ArrayList<String>())
+        val answers = ConcurrentHashMap<String, File>()
+        val client = answeringClient { url ->
+            val action = Regex("action=(\\w+)").find(url)?.groupValues?.get(1)
+            if (action != null) asked += action
+            answers.computeIfAbsent("$action") { ImportFixtures.panel(File(folder.root, "order-$action"), action, 200, edition = 0) }
+        }
+        val source = SourceEntity(id = 1, name = "Panel", type = SourceType.XTREAM, url = "http://panel.invalid", username = "u", password = "p")
+        db.sourceDao().insert(source)
+        val all = SyncContentTypes()
+        for (box in listOf(BoxMemory.TINY, BoxMemory.SMALL)) {
+            val syncer = XtreamSyncer(XtreamClient(HttpClient(client)), BulkInsertHelper(db), support(), ImportBudget.of(box))
+            repeat(40) {
+                asked.clear()
+                val stats = SyncStatsCollector(1)
+                syncer.sync(source.copy(lastSyncAt = 1), SyncCounters(all) {}, stats, all)
+                assertEquals(emptyMap<String, String>(), stats.phaseErrors)
+                val order = asked.toList()
+                assertEquals("$order", setOf("get_live_categories", "get_live_streams", "get_vod_categories", "get_vod_streams", "get_series_categories", "get_series"), order.toSet())
+                val before = order.takeWhile { it != "get_live_categories" }
+                if (box == BoxMemory.TINY) {
+                    assertEquals("$order", emptyList<String>(), before)
+                    assertTrue("$order", order.indexOf("get_live_streams") < order.indexOf("get_vod_categories"))
+                    assertTrue("$order", order.indexOf("get_vod_streams") < order.indexOf("get_series_categories"))
+                } else {
+                    // Two at a time: the films may be a moment earlier on the line, never a part that has to wait.
+                    assertTrue("$order", "get_series_categories" !in before)
+                }
+            }
+        }
+    }
 
     private fun importPanel(budget: ImportBudget): String = runBlocking {
         val stored = ArrayList<String>()

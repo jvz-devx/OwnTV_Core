@@ -9,7 +9,6 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import tv.own.owntv.core.database.BulkInsertHelper
 import tv.own.owntv.core.database.entity.ChannelEntity
 import tv.own.owntv.core.database.entity.MovieEntity
@@ -56,9 +55,15 @@ internal class XtreamSyncer(
         val semaphore = Semaphore(budget.phases)
         Log.i(TAG, "Xtream sync scheduling sourceId=${s.id} contentTypes=$contentTypes concurrency=${budget.phases} hlsSupported=${details?.hlsSupported} maxConnections=${details?.maxConnections} serverTimeZone=${details?.serverTimeZone}")
         coroutineScope {
-            if (contentTypes.live) async { semaphore.withPermit { syncLive(s, progress, stats) } }
-            if (contentTypes.movies) async { semaphore.withPermit { syncMovies(s, progress, stats) } }
-            if (contentTypes.series) async { semaphore.withPermit { syncSeries(s, progress, stats) } }
+            // A part gets its permit before it starts. Parts that raced for one could leave the channels for
+            // last, behind a whole film list. Released on completion, so also when it is cancelled unstarted.
+            suspend fun start(part: suspend () -> Unit) {
+                semaphore.acquire()
+                async { part() }.invokeOnCompletion { semaphore.release() }
+            }
+            if (contentTypes.live) start { syncLive(s, progress, stats) }
+            if (contentTypes.movies) start { syncMovies(s, progress, stats) }
+            if (contentTypes.series) start { syncSeries(s, progress, stats) }
         }
     }
 
