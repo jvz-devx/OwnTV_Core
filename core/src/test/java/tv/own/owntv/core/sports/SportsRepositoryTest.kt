@@ -292,6 +292,28 @@ class SportsRepositoryTest {
     }
 
     @Test
+    fun `a score that could not be stored is stored with the next fetch or when the last screen goes`() = runTest {
+        advanceTimeBy(hour)
+        for (fetchedAgain in listOf(true, false)) {
+            val dir = stored(mapOf(bl to listOf(match("1"))))
+            val source = FakeSource().apply { boards = { _, next -> if (!next) listOf(match("1").copy(statusText = "2-1")) else emptyList() } }
+            val noRoom = File(dir, "sports/board.json.tmp").apply { mkdir() } // writing to a folder fails
+            val screen = open(repo(source, dir = dir))
+            runCurrent()
+            assertFalse("2-1" in boardFile(dir).readText())
+            assertTrue(noRoom.delete())
+            if (fetchedAgain) {
+                advanceTimeBy(31_000)
+                runCurrent()
+                assertTrue("the same score again: ${source.calls}", source.calls.count { it == bl } > 1)
+            }
+            screen.cancel()
+            runCurrent()
+            assertTrue("fetched again: $fetchedAgain", "2-1" in boardFile(dir).readText())
+        }
+    }
+
+    @Test
     fun `a board that stays the same is stored again before a restart would call it old`() = runTest {
         advanceTimeBy(hour)
         val dir = stored(mapOf(bl to listOf(match("1"))))
