@@ -4153,6 +4153,11 @@
 2	room-schema	core/src/main/java/tv/own/owntv/core/repository/EpgRepository.kt	stopMs
 1	log	core/src/main/java/tv/own/owntv/core/repository/EpgRepository.kt	windowBackH=${WINDOW_BACK_MS / 3_600_000} windowAheadH=${aheadMs / 3_600_000}
 1	technical	core/src/main/java/tv/own/owntv/core/repository/EpisodeMerge.kt	s${seasonNumber}e$episodeNumber
+1	empty	core/src/main/java/tv/own/owntv/core/repository/ProgrammeStash.kt	\0
+1	log	core/src/main/java/tv/own/owntv/core/repository/ProgrammeStash.kt	Guide rows stay in memory: ${e.message}
+1	log	core/src/main/java/tv/own/owntv/core/repository/ProgrammeStash.kt	ProgrammeStash
+1	file-path	core/src/main/java/tv/own/owntv/core/repository/ProgrammeStash.kt	guide
+1	technical	core/src/main/java/tv/own/owntv/core/repository/ProgrammeStash.kt	rw
 1	technical	core/src/main/java/tv/own/owntv/core/repository/SeriesRepository.kt	\0
 1	technical	core/src/main/java/tv/own/owntv/core/repository/SeriesRepository.kt	${season.id}:$epNo
 1	log	core/src/main/java/tv/own/owntv/core/repository/SeriesRepository.kt	${source.type} episode load failed seriesId=${series.id}

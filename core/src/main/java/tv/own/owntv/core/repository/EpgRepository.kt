@@ -856,45 +856,45 @@ class EpgRepository(
             epgCacheStoreId(f.name)?.let { it to f }
         }
         val variants = GuideIdVariants.byBase(keys)
-        val collected = HashMap<String, MutableList<EpgProgrammeEntity>>()
-        for ((storeId, file) in storeFiles) {
-            val feedDedupe = FeedDedupe()
-            val listed = HashSet<String>()
-            runCatching {
-                file.inputStream().use { input ->
-                    XmltvParser.parse(
-                        input,
-                        onChannel = { id, _, _ -> listed += id.trim().lowercase() },
-                        onProgramme = { channelId, startMs, stopMs, title, desc, details ->
-                            val key = channelId.trim().lowercase()
-                            for (target in GuideIdVariants.targets(key, keys, variants, listed)) {
-                                if (stopMs <= pastCutoffFor(target) || startMs >= to || !feedDedupe.accept(target, startMs, stopMs, title)) continue
-                                collected.getOrPut(target) { ArrayList() }
-                                    .add(EpgProgrammeEntity(sourceId = storeId, epgChannelId = target, startMs = startMs, stopMs = stopMs, title = title, description = desc).withDetails(details))
-                            }
-                        },
-                        channelFilter = keys + variants.keys,
-                    )
-                }
-            }.onFailure { Log.w("EpgRepository", "cacheFill parse failed storeId=$storeId (other sources unaffected)", it) }
-        }
-
         val filled = HashSet<String>()
-        for ((key, rows) in collected) {
-            if (rows.isEmpty()) continue
-            // Only what the copy covers makes way for it: a store whose copy lacks the channel keeps its
-            // rows, and so does the past from before the copy begins, which no download brings back.
-            writeProgrammes(rows) {
-                rows.groupBy { it.sourceId }.forEach { (storeId, own) ->
-                    usePrepared(DELETE_COVERED_SQL) { statement ->
-                        statement.bindLong(1, storeId)
-                        statement.bindText(2, key)
-                        statement.bindLong(3, own.minOf { it.startMs })
-                        statement.step()
+        ProgrammeStash(context.cacheDir).use { stash ->
+            for ((storeId, file) in storeFiles) {
+                val feedDedupe = FeedDedupe()
+                val listed = HashSet<String>()
+                runCatching {
+                    file.inputStream().use { input ->
+                        XmltvParser.parse(
+                            input,
+                            onChannel = { id, _, _ -> listed += id.trim().lowercase() },
+                            onProgramme = { channelId, startMs, stopMs, title, desc, details ->
+                                val key = channelId.trim().lowercase()
+                                for (target in GuideIdVariants.targets(key, keys, variants, listed)) {
+                                    if (stopMs <= pastCutoffFor(target) || startMs >= to || !feedDedupe.accept(target, startMs, stopMs, title)) continue
+                                    stash.add(EpgProgrammeEntity(sourceId = storeId, epgChannelId = target, startMs = startMs, stopMs = stopMs, title = title, description = desc).withDetails(details))
+                                }
+                            },
+                            channelFilter = keys + variants.keys,
+                        )
+                    }
+                }.onFailure { Log.w("EpgRepository", "cacheFill parse failed storeId=$storeId (other sources unaffected)", it) }
+            }
+
+            for (key in stash.channels) {
+                val rows = stash.rows(key)
+                // Only what the copy covers makes way for it: a store whose copy lacks the channel keeps its
+                // rows, and so does the past from before the copy begins, which no download brings back.
+                writeProgrammes(rows) {
+                    rows.groupBy { it.sourceId }.forEach { (storeId, own) ->
+                        usePrepared(DELETE_COVERED_SQL) { statement ->
+                            statement.bindLong(1, storeId)
+                            statement.bindText(2, key)
+                            statement.bindLong(3, own.minOf { it.startMs })
+                            statement.step()
+                        }
                     }
                 }
+                filled += key
             }
-            filled += key
         }
         // Only the ids the cache actually yielded programmes for count as handled. A fresh cache that
         // contains none of them (stale file, or a channel whose programmes weren't in the earlier tee'd
