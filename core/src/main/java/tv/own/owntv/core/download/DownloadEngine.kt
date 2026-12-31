@@ -176,10 +176,12 @@ class DownloadEngine(
                 }
             }
             active[next.id] = job
+            // Only once it has really ended: stopped by the system it is still busy with its file and row for a
+            // moment, and a pause or delete has to wait for that too.
+            job.invokeOnCompletion { active.remove(next.id, job) }
             try {
                 job.join()
             } finally {
-                active.remove(next.id, job)
                 // Completed, failed, paused or deleted — either way this transfer is no longer live.
                 activityTracker.finished()
             }
@@ -193,7 +195,7 @@ class DownloadEngine(
      */
     suspend fun suspendTransfer(id: Long) {
         suppressed += id
-        active.remove(id)?.cancelAndJoin()
+        active[id]?.cancelAndJoin()
     }
 
     fun release(id: Long) {
@@ -204,7 +206,7 @@ class DownloadEngine(
     private suspend fun noteStopped(id: Long) {
         val row = downloadDao.getById(id)?.takeIf { it.status == DownloadStatus.RUNNING && !isServerDownload(it.filePath) } ?: return
         val bytes = DownloadResume.bytesOnDisk(MediaTarget.of(context, row.filePath), row.downloadedBytes)
-        downloadDao.updateProgress(id, DownloadStatus.RUNNING, bytes, row.totalBytes, System.currentTimeMillis(), null, null)
+        downloadDao.updateBytesWhileRunning(id, bytes, System.currentTimeMillis())
     }
 
     /** The playlist [d] downloads from; null when its catalogue item was pruned by a re-sync. */
