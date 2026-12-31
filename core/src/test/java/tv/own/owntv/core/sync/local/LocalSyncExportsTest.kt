@@ -2,7 +2,12 @@ package tv.own.owntv.core.sync.local
 
 import android.content.Context
 import android.content.ContextWrapper
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
@@ -76,6 +81,16 @@ class LocalSyncExportsTest {
         sync.stopHosting()
         repeat(100) { if (containers().isNotEmpty()) Thread.sleep(50) }
         assertEquals(emptyList<File>(), containers())
+    }
+
+    @Test
+    fun `a start that is broken off leaves nothing behind`() = runBlocking {
+        val outgoing = File(context.cacheDir, "local-sync/outgoing")
+        val port = ServerSocket(0).use { it.localPort }
+        val start = launch(Dispatchers.IO) { sync.startHosting(port) }
+        withTimeout(10_000) { while (outgoing.list().isNullOrEmpty()) delay(1) }
+        start.cancelAndJoin()
+        assertEquals(emptyList<String>(), outgoing.list().orEmpty().toList())
     }
 
     private fun manager(): LocalSyncManager {

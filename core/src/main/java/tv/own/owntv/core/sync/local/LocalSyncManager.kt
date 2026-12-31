@@ -176,24 +176,28 @@ class LocalSyncManager(
         sections: Set<BackupManager.Section> = BackupManager.Section.entries.toSet(),
     ): Result<Unit> = withContext(Dispatchers.IO) {
         val folder = outgoingFolder()
-        // Sealed, always. See [sessionPassword] for why this is not the user's problem to solve — and
-        // for why it stays a local until the container it opens has actually been written.
-        val password = PairedDeviceStore.newSecret()
-        selfId = paired.selfId()
-        // The profile in use only: the other device merges it into its own profile in use.
-        val exported = backups.export(folder, sections, password, setOf(activeProfile()), recordAsBackup = false, profileSettings = true)
-            .getOrElse { folder.deleteRecursively(); return@withContext Result.failure(it) }
-        // Read once, here, rather than per request: the server asks for these while answering, and a
-        // device unpaired mid-session simply stops working on the next session, which is soon enough.
-        acceptedSecrets = paired.current().associate { it.secret to it.id }
-        startServing(port, File(exported), password)
-        Result.success(Unit)
+        try {
+            // Sealed, always. See [sessionPassword] for why this is not the user's problem to solve — and
+            // for why it stays a local until the container it opens has actually been written.
+            val password = PairedDeviceStore.newSecret()
+            selfId = paired.selfId()
+            // The profile in use only: the other device merges it into its own profile in use.
+            val exported = backups.export(folder, sections, password, setOf(activeProfile()), recordAsBackup = false, profileSettings = true)
+                .getOrElse { folder.deleteRecursively(); return@withContext Result.failure(it) }
+            // Read once, here, rather than per request: the server asks for these while answering, and a
+            // device unpaired mid-session simply stops working on the next session, which is soon enough.
+            acceptedSecrets = paired.current().associate { it.secret to it.id }
+            startServing(port, File(exported), password)
+            Result.success(Unit)
+        } catch (t: Throwable) {
+            // Left while it was being made: nothing else knows this folder yet.
+            folder.deleteRecursively()
+            throw t
+        }
     }
 
     @Synchronized
     private fun startServing(port: Int, file: File, password: String) {
-        val before = served
-        served = file.parentFile
         // The key becomes answerable in the same breath as the file it opens. An export that failed
         // above never reaches here, so a listener left over from an earlier session keeps advertising
         // the key to the container it is still serving rather than one that does not exist yet.
@@ -215,6 +219,9 @@ class LocalSyncManager(
             secrets = { acceptedSecrets },
             onAutoSyncAsk = ::askForAutoSync,
         )
+        // Only now, so that a stop at this same moment never takes the file from under a server that starts.
+        val before = served
+        served = file.parentFile
         before?.deleteRecursively()
         discovery.advertise(deviceName, port, selfId.orEmpty())
         // With "Keep auto-sync listening" off, Sync mode is when the automatic-sync listener runs.
