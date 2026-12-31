@@ -344,7 +344,7 @@ class JellyfinClient(context: Context, http: OkHttpClient) {
                 val data = body.source()
                 if (data.request(MAX_ALBUM_ART_BYTES + 1)) return@requestUrl null
                 val bytes = data.readByteArray()
-                // Servers hold covers of 3000 px, 34 MB each once decoded; the largest place for one is smaller by far.
+                // Servers hold covers of 3000 px, 34 MB each once decoded.
                 val options = sampledTo(ALBUM_ART_PX) { android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, it) }
                 android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
             }
@@ -536,8 +536,8 @@ class JellyfinClient(context: Context, http: OkHttpClient) {
         private const val MAX_SUBTITLE_BYTES = 4L * 1024 * 1024
         private const val MAX_ALBUM_ART_BYTES = 4L * 1024 * 1024
 
-        /** A cover keeps at least this many pixels on its short side: what one from a file has at most. */
-        private const val ALBUM_ART_PX = tv.own.owntv.core.files.AudioDetails.COVER_PX
+        /** A cover keeps at least this many pixels on its short side. The largest place for one is some 780 px, on a 4K interface. */
+        private const val ALBUM_ART_PX = 960
         private const val MUSIC_PAGE_SIZE = 60
 
         private fun encode(value: String): String = URLEncoder.encode(value, "UTF-8").replace("+", "%20")

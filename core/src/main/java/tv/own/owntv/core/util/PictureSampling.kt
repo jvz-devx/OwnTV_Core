@@ -4,7 +4,7 @@ import android.graphics.BitmapFactory
 
 /**
  * Options that decode a picture of any size without its full size ever being in memory: halved as often as its
- * short side stays at [atLeast] or more, so what is drawn from it is never blown up. [decode] is called once for
+ * short side stays at [atLeast] or more, so a place of that size never blows it up. [decode] is called once for
  * the size alone. A 12-megapixel photo is 48 MB decoded whole.
  */
 internal fun sampledTo(atLeast: Int, decode: (BitmapFactory.Options) -> Unit): BitmapFactory.Options {
