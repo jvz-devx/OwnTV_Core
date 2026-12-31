@@ -1,6 +1,7 @@
 package tv.own.owntv.core.epg
 
 import kotlinx.coroutines.CancellationException
+import tv.own.owntv.core.parser.XmltvParser
 import tv.own.owntv.core.repository.EpgRepository
 
 /**
@@ -23,7 +24,8 @@ suspend fun refreshEpgSource(
     try {
         val programmes = try {
             download()
-        } catch (_: EpgRepository.IncompleteGuideException) {
+        } catch (e: EpgRepository.IncompleteGuideException) {
+            if (e.cause is XmltvParser.GuideTooLargeException) throw e // it would not fit the second time either
             download()
         }
         store.setSynced(source.id, startedAt, null)

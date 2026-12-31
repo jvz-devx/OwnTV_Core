@@ -236,7 +236,7 @@ internal fun acceptIncompleteGuide(error: EpgRepository.IncompleteGuideException
  *
  * The retry test is "is this an IOException", which reads any of these as network trouble because
  * that is what they are built on. They are not: in each one the server did everything asked of it
- * and the answer was simply *nothing*. Repeating the request produces the same nothing, so what the
+ * and the answer was simply *nothing* (or a guide this box has no memory to unpack). Repeating the request produces the same nothing, so what the
  * user got was "Connecting…" through three backoffs before a failure that was certain from the
  * first request. A definitive answer is reported once, and the source stays on the list to be tried
  * again whenever the user — or the next scheduled refresh — wants to.
@@ -248,6 +248,9 @@ internal fun shouldRetryEpgSync(error: Throwable, online: Boolean, runAttemptCou
     val definitive = error is tv.own.owntv.core.stalker.StalkerEpgLoader.PortalHasNoGuideException ||
         error is tv.own.owntv.core.repository.EpgRepository.NoProgrammesInWindowException ||
         error is tv.own.owntv.core.repository.EpgRepository.PortalGuideSourceGoneException ||
+        // As the cause when part of the guide was read before the memory ran out.
+        error is tv.own.owntv.core.parser.XmltvParser.GuideTooLargeException ||
+        error.cause is tv.own.owntv.core.parser.XmltvParser.GuideTooLargeException ||
         error.message == tv.own.owntv.core.backup.AddressSecrets.INCOMPLETE
     if (definitive) return false
     val transient = error is java.io.IOException || isTransientSyncError(error.message, online)

@@ -29,6 +29,7 @@ import tv.own.owntv.core.drm.DrmConfig
 import tv.own.owntv.core.player.ManifestType
 import tv.own.owntv.core.network.StreamHeaders
 import tv.own.owntv.core.parser.M3uParser
+import tv.own.owntv.core.util.TextHash
 
 /**
  * The M3U import flow (split out of SyncManager). M3U playlists carry
@@ -51,6 +52,7 @@ internal class M3uSyncer(
     private val http: HttpClient,
     private val bulkInsertHelper: BulkInsertHelper,
     private val support: SyncSupport,
+    private val budget: ImportBudget = ImportBudget.of(context),
 ) {
     // Channels and movies use the shared adapters: sortOrder no longer needs folding into the
     // M3U hash, because upsertStable now compares the stored sortOrder separately, so a reordered
@@ -64,7 +66,8 @@ internal class M3uSyncer(
         val elapsedStart = SystemClock.elapsedRealtime()
         val ctx = currentCoroutineContext()
         val freshSource = s.lastSyncAt == null
-        val chunkSize = if (freshSource) BulkInsertHelper.CHUNK_FRESH else BulkInsertHelper.CHUNK
+        // A re-sync has one size on every box: [rescueTruncatedKeys] judges the names of one chunk together.
+        val chunkSize = if (freshSource) budget.freshChunk else BulkInsertHelper.CHUNK
         val reportBytes = SyncSupport.IgnoreByteProgress
         // A locally-picked playlist file (in-app StorageBrowser gives an absolute path; also tolerate
         // file://content:// URIs) is read straight from the device; a normal URL is downloaded. Same parser.
@@ -101,17 +104,14 @@ internal class M3uSyncer(
 
             // Stable-key bookkeeping: occurrence counters make in-playlist duplicate keys unique and
             // deterministic; seen sets drive the end-of-parse prune.
-            val channelKeyCounters = HashMap<String, Int>()
-            val movieKeyCounters = HashMap<String, Int>()
-            // Parallel counters reproducing the pre-1.0.30 truncated keys, for [rescueTruncatedKeys].
-            val legacyChannelKeyCounters = HashMap<String, Int>()
-            val legacyMovieKeyCounters = HashMap<String, Int>()
-            val seenChannelKeys = HashSet<String>()
-            val seenMovieKeys = HashSet<String>()
+            // [AS_VOD] holds the live-style keys of the entries delivered as movies/series, for
+            // [M3uReclassifiedLive]; the two legacy kinds reproduce the pre-1.0.30 truncated keys, for
+            // [rescueTruncatedKeys].
+            val keyCounts = KeyCounts(kinds = KEY_KINDS)
+            val seenChannelKeys = keyCounts.given(LIVE)
+            val seenMovieKeys = keyCounts.given(MOVIE)
+            val seenAsVodKeys = keyCounts.given(AS_VOD)
             val seenSeriesKeys = HashSet<String>()
-            // Live-style keys of the entries delivered as movies/series, for [M3uReclassifiedLive].
-            val vodLiveKeyCounters = HashMap<String, Int>()
-            val seenAsVodKeys = HashSet<String>()
             val seenGroupsByType = HashMap<MediaType, MutableSet<String>>()
             val newCategoriesByType = HashMap<MediaType, MutableList<CategoryEntity>>()
 
@@ -124,7 +124,7 @@ internal class M3uSyncer(
             var order = 0 // playlist position — lets "Playlist order" sorting replay the file's order
             // For PlaylistNumbering: did any channel carry tvg-chno, and which channels did not.
             var providerNumbered = false
-            val unnumberedKeys = HashSet<String>()
+            val unnumberedKeys = KeyHashSet()
             var categoryOrder = 0
 
             fun queueCategory(type: MediaType, group: String) {
@@ -205,7 +205,7 @@ internal class M3uSyncer(
                         streamUrl = entry.streamUrl,
                         epgChannelId = entry.tvgId,
                         number = entry.tvgChno,
-                        remoteId = stableKey(channelKeyCounters, entry.name, group),
+                        remoteId = stableKey(keyCounts, LIVE, entry.name, group),
                         sortOrder = item.order,
                         catchup = entry.catchup != null,
                         catchupDays = entry.catchupDays ?: 0,
@@ -217,12 +217,9 @@ internal class M3uSyncer(
                         manifestType = ManifestType.encode(entry.manifestType),
                     ))
                 }
-                channels.forEach { seenChannelKeys.add(it.remoteId!!) }
                 channels.forEach { if (it.number == null) unnumberedKeys.add(it.remoteId!!) else providerNumbered = true }
-                val legacyKeys = buffer.map { legacyStableKey(legacyChannelKeyCounters, it.entry.name, it.entry.groupTitle) }
                 val start = SystemClock.elapsedRealtime()
-                val lookup = channelHashLookup()
-                val stored = StoredRows(rescueTruncatedKeys(lookup.byRemoteId, channels.map { it.remoteId!! }.zip(legacyKeys)), lookup.occupied)
+                val stored = rescueTruncatedNames(channelHashLookup(), keyCounts, LEGACY_LIVE, buffer) { channels[it].remoteId!! }
                 val upsert = support.upsertStable(channels, CompletableDeferred(stored), channelAdapter)
                 processed += channels.size
                 Log.d(
@@ -248,18 +245,15 @@ internal class M3uSyncer(
                         name = entry.name,
                         posterUrl = entry.logo,
                         streamUrl = entry.streamUrl,
-                        remoteId = stableKey(movieKeyCounters, entry.name, group),
+                        remoteId = stableKey(keyCounts, MOVIE, entry.name, group),
                         sortOrder = item.order,
                         httpHeaders = StreamHeaders.encode(entry.headers),
                         drmConfig = DrmConfig.encode(entry.drm),
                         manifestType = ManifestType.encode(entry.manifestType),
                     )
                 }
-                movies.forEach { seenMovieKeys.add(it.remoteId!!) }
-                val legacyKeys = movieBuffer.map { legacyStableKey(legacyMovieKeyCounters, it.entry.name, it.entry.groupTitle) }
                 val start = SystemClock.elapsedRealtime()
-                val lookup = movieHashLookup()
-                val stored = StoredRows(rescueTruncatedKeys(lookup.byRemoteId, movies.map { it.remoteId!! }.zip(legacyKeys)), lookup.occupied)
+                val stored = rescueTruncatedNames(movieHashLookup(), keyCounts, LEGACY_MOVIE, movieBuffer) { movies[it].remoteId!! }
                 val upsert = support.upsertStable(movies, CompletableDeferred(stored), movieAdapter)
                 moviesProcessed += movies.size
                 Log.d(
@@ -324,7 +318,7 @@ internal class M3uSyncer(
                 val start = SystemClock.elapsedRealtime()
                 val shows = seriesAccumulator.values.toList()
                 val existing = rescueTruncatedKeys(
-                    seriesHashLookup().byRemoteId,
+                    seriesHashLookup(),
                     shows.map { show ->
                         val group = show.group.orEmpty()
                         "${show.name}$KEY_SEPARATOR$group" to "${show.name.substringAfterLast(',').trim()}$KEY_SEPARATOR$group"
@@ -349,7 +343,7 @@ internal class M3uSyncer(
                     // The series hash folds in the episode list: a playlist that only adds S01E06
                     // must count as changed even though the show row itself is identical.
                     val hash = Objects.hash(entity.computeContentHash(), entity.sortOrder, episodesHash(show))
-                    val current = existing[key]
+                    val current = existing.find(key)
                     val alreadyFlushed = flushedShows[key]
                     when {
                         // Continuation of a show whose earlier episodes were written by a bounded
@@ -361,12 +355,12 @@ internal class M3uSyncer(
                             flushedShowHashes[key] = combined
                             appended.add(entity.copy(id = alreadyFlushed, contentHash = combined) to show)
                         }
-                        current == null -> inserts.add(entity.copy(contentHash = hash) to show)
+                        current < 0 -> inserts.add(entity.copy(contentHash = hash) to show)
                         // Mid-parse (bounded) flushes can't use the unchanged fast path: the show may
                         // still gain episodes later in the file, and skipping now would leave the
                         // previous sync's hierarchy in place for a continuation to append onto.
-                        !final || current.contentHash != hash ->
-                            changed.add(entity.copy(id = current.id, contentHash = hash) to show)
+                        !final || existing.contentHashAt(current) != hash ->
+                            changed.add(entity.copy(id = existing.idAt(current), contentHash = hash) to show)
                         else -> skipped++ // episodes untouched too — they only change with the folded hash
                     }
                 }
@@ -417,7 +411,7 @@ internal class M3uSyncer(
             }
 
             val onEntry: suspend (tv.own.owntv.core.parser.M3uEntry) -> Unit = { e ->
-                if (e.isSeries || e.isVod) seenAsVodKeys.add(stableKey(vodLiveKeyCounters, e.name, e.groupTitle))
+                if (e.isSeries || e.isVod) keyCounts.next(AS_VOD, keyHash(e.name, e.groupTitle))
                 when {
                     // type="series" / tvg-type="series" → grouped into the Series tab.
                     e.isSeries -> {
@@ -532,8 +526,8 @@ internal class M3uSyncer(
         load: suspend (Long) -> List<tv.own.owntv.core.database.entity.ContentHashProjection>,
     ): StoredRows {
         val start = SystemClock.elapsedRealtime()
-        return StoredRows(load(sourceId).associateBy({ it.remoteId }, { StoredRow(it.id, it.contentHash, it.sortOrder) })).also {
-            Log.d(TAG, "$label hash map loaded sourceId=$sourceId size=${it.byRemoteId.size} ms=${SystemClock.elapsedRealtime() - start}")
+        return StoredRows(load(sourceId)).also {
+            Log.d(TAG, "$label hash map loaded sourceId=$sourceId size=${it.size} ms=${SystemClock.elapsedRealtime() - start}")
         }
     }
 
@@ -602,8 +596,13 @@ internal class M3uSyncer(
          *  flush. Matched to the bulk-insert chunk so a flush is one normal-sized DB batch. */
         private val SERIES_EPISODE_FLUSH_ROWS = BulkInsertHelper.CHUNK
 
-        /** Separates name from group in synthesized keys; unlikely in real channel names. */
-        private const val KEY_SEPARATOR = "\u0001"
+        // What [KeyCounts] counts apart. Channels and movies number their repeats each on their own.
+        private const val LIVE = 0
+        private const val MOVIE = 1
+        private const val AS_VOD = 2
+        private const val LEGACY_LIVE = 3
+        private const val LEGACY_MOVIE = 4
+        private const val KEY_KINDS = 5
 
         /**
          * One retry for the playlist download. The shared client leaves connection-failure recovery to
@@ -612,19 +611,6 @@ internal class M3uSyncer(
          * only retries when no response came back, so nothing parsed is ever emitted twice.
          */
         internal const val M3U_DOWNLOAD_ATTEMPTS = 2
-
-        /**
-         * Synthesized stable id for an M3U item: `name␁group`, with an `␁#n` suffix for the 2nd+
-         * occurrence of the same name+group in one playlist (true duplicates, kept distinct so the
-         * unique `(sourceId, remoteId)` index can't silently drop them). Deterministic across
-         * resyncs as long as the playlist keeps its duplicates in file order.
-         */
-        /**
-         * The key the pre-1.0.30 rule would have produced for the same entry: the name cut at its
-         * last comma. Equal to the real key for any name without a comma, which is nearly all of them.
-         */
-        private fun legacyStableKey(counters: HashMap<String, Int>, name: String, group: String?): String =
-            stableKey(counters, name.substringAfterLast(',').trim(), group)
 
         /**
          * One-time rescue for rows stored under a pre-1.0.30 truncated name.
@@ -647,24 +633,65 @@ internal class M3uSyncer(
          */
         @VisibleForTesting
         internal fun rescueTruncatedKeys(
-            stored: Map<String, StoredRow>,
+            stored: StoredRows,
             keys: List<Pair<String, String>>,
-        ): Map<String, StoredRow> {
+            currentNames: Set<String> = keys.mapTo(HashSet()) { it.first },
+        ): StoredRows {
             val candidates = keys.filter { (now, was) -> now != was && now !in stored && was in stored }
             if (candidates.isEmpty()) return stored
-            val currentNames = keys.mapTo(HashSet()) { it.first }
             val claims = candidates.groupingBy { it.second }.eachCount()
             val rescued = candidates.filter { (_, was) -> claims[was] == 1 && was !in currentNames }
             if (rescued.isEmpty()) return stored
             Log.i(TAG, "M3U truncated-name rescue: ${rescued.size} row(s) relinked to their full name")
-            return stored + rescued.map { (now, was) -> now to stored.getValue(was) }
+            return stored.alsoKnownAs(rescued.associate { (now, was) -> now to stored.find(was) })
         }
 
-        private fun stableKey(counters: HashMap<String, Int>, name: String, group: String?): String {
+        /**
+         * [rescueTruncatedKeys] for a chunk of [items], whose current keys are [keyAt]. The key the
+         * pre-1.0.30 rule would have produced has the name cut at its last comma: equal to the real key for
+         * any name without a comma, which is nearly all of them. So it is only counted for every item, and
+         * written out for the few the database does not know.
+         */
+        private fun rescueTruncatedNames(
+            stored: StoredRows,
+            counts: KeyCounts,
+            kind: Int,
+            items: List<PendingM3uChannel>,
+            keyAt: (Int) -> String,
+        ): StoredRows {
+            if (stored.size == 0) return stored
+            val unknown = ArrayList<Pair<String, String>>()
+            for (i in items.indices) {
+                val entry = items[i].entry
+                val name = entry.name
+                var from = name.lastIndexOf(',') + 1
+                var to = name.length
+                while (from < to && name[from].isWhitespace()) from++
+                while (to > from && name[to - 1].isWhitespace()) to--
+                val n = counts.next(kind, keyHash(name, entry.groupTitle, from, to))
+                if (keyAt(i) !in stored) unknown += keyAt(i) to keyOf(name.substring(from, to), entry.groupTitle, n)
+            }
+            if (unknown.isEmpty()) return stored
+            return rescueTruncatedKeys(stored, unknown, currentNames = items.indices.mapTo(HashSet(), keyAt))
+        }
+
+        /**
+         * Synthesized stable id for an M3U item: `name␁group`, with an `␁#n` suffix for the 2nd+
+         * occurrence of the same name+group in one playlist (true duplicates, kept distinct so the
+         * unique `(sourceId, remoteId)` index can't silently drop them). Deterministic across
+         * resyncs as long as the playlist keeps its duplicates in file order.
+         */
+        private fun stableKey(counts: KeyCounts, kind: Int, name: String, group: String?): String =
+            keyOf(name, group, counts.next(kind, keyHash(name, group)))
+
+        private fun keyOf(name: String, group: String?, n: Int): String {
             val base = "$name$KEY_SEPARATOR${group.orEmpty()}"
-            val n = counters.merge(base, 1, Int::plus)!!
             return if (n == 1) base else "$base$KEY_SEPARATOR#$n"
         }
+
+        /** The hash of [keyOf] for the first of its kind, without writing it out. */
+        private fun keyHash(name: String, group: String?, from: Int = 0, to: Int = name.length): Long =
+            TextHash.ofJoined(name, from, to, KEY_SEPARATOR, group)
 
         /** Order-sensitive hash of a show's episode list, folded into the series content hash. */
         private fun episodesHash(show: M3uShowAccumulator): Int =

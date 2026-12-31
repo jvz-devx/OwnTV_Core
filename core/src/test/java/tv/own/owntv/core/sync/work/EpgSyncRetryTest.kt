@@ -7,6 +7,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import tv.own.owntv.core.parser.XmltvParser
 import tv.own.owntv.core.repository.EpgRepository
 import tv.own.owntv.core.stalker.StalkerEpgLoader
 import java.io.IOException
@@ -38,6 +39,14 @@ class EpgSyncRetryTest {
     @Test
     fun `a feed matching no playlist channel is not retried`() {
         assertFalse(shouldRetryEpgSync(EpgRepository.GuideMatchesNoChannelException(), online = true, runAttemptCount = 0))
+    }
+
+    /** The box fails the same way on the same guide, whether or not part of it was read first. */
+    @Test
+    fun `a guide that does not fit in memory is not retried`() {
+        val error = XmltvParser.GuideTooLargeException(OutOfMemoryError())
+        assertFalse(shouldRetryEpgSync(error, online = true, runAttemptCount = 0))
+        assertFalse(shouldRetryEpgSync(EpgRepository.IncompleteGuideException(10, error), online = true, runAttemptCount = 0))
     }
 
     /** Restored without its login: only the user can complete the address. */

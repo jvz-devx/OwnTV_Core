@@ -121,9 +121,6 @@ internal class SyncSupport(
         return UpsertStats(inserted = hashed.size)
     }
 
-    private fun List<ContentHashProjection>.toHashLookup(): StoredRows =
-        StoredRows(associateBy({ it.remoteId }, { StoredRow(it.id, it.contentHash, it.sortOrder) }))
-
     fun asyncHashLoad(
         scope: CoroutineScope,
         label: String,
@@ -131,8 +128,8 @@ internal class SyncSupport(
         load: suspend () -> List<ContentHashProjection>,
     ): Deferred<StoredRows> = scope.async {
         val start = SystemClock.elapsedRealtime()
-        load().toHashLookup().also {
-            Log.d(TAG, "$label hash map loaded sourceId=$sourceId size=${it.byRemoteId.size} ms=${SystemClock.elapsedRealtime() - start}")
+        StoredRows(load()).also {
+            Log.d(TAG, "$label hash map loaded sourceId=$sourceId size=${it.size} ms=${SystemClock.elapsedRealtime() - start}")
         }
     }
 
@@ -484,7 +481,7 @@ internal class SyncSupport(
         ): UpsertStats {
             val inserts = ArrayList<T>()
             val updates = ArrayList<T>()
-            // Stored position → new position of each content update, so [StoredRows.occupied] can follow it.
+            // Stored position → new position of each content update, so [stored] can follow where the rows are.
             val updatedPositions = ArrayList<Pair<Int, Int>>()
             // Stored position → the new position, for rows whose content did not change at all.
             val moves = ArrayList<Pair<Int, PositionMove>>()
@@ -492,23 +489,23 @@ internal class SyncSupport(
             var moveSourceId = -1L
             var skipped = 0
             rows.forEach { row ->
-                val existing = adapter.remoteIdOf(row)?.let { stored.byRemoteId[it] }
+                val existing = stored.find(adapter.remoteIdOf(row))
                 val hash = adapter.hashOf(row)
                 val order = adapter.sortOrderOf(row)
                 when {
-                    existing == null -> inserts.add(adapter.copyWith(row, null, hash))
-                    hash != existing.contentHash -> {
-                        updates.add(adapter.copyWith(row, existing.id, hash))
-                        updatedPositions.add(existing.sortOrder to order)
+                    existing < 0 -> inserts.add(adapter.copyWith(row, null, hash))
+                    hash != stored.contentHashAt(existing) -> {
+                        updates.add(adapter.copyWith(row, stored.idAt(existing), hash))
+                        updatedPositions.add(stored.sortOrderAt(existing) to order)
                     }
                     // The content is byte-identical and only the provider's position
                     // changed, so this must not go through @Update: that writes all ~20 columns,
                     // re-runs the title parse in withProviderCatalogMetadata, and fires the FTS
                     // content-sync trigger — for a row nothing has actually happened to. 1,397 real
                     // changes used to produce 255,775 of these full-row rewrites.
-                    order != existing.sortOrder -> {
+                    order != stored.sortOrderAt(existing) -> {
                         moveSourceId = adapter.sourceIdOf(row)
-                        moves.add(existing.sortOrder to PositionMove(existing.id, order))
+                        moves.add(stored.sortOrderAt(existing) to PositionMove(stored.idAt(existing), order))
                     }
                     else -> skipped++
                 }
@@ -518,7 +515,7 @@ internal class SyncSupport(
             // an item renumbers everything below it — one statement replaces one write per row.
             // Checked against where rows are NOW: earlier chunks of this pass have already moved,
             // updated and inserted rows, and a span holding one of those must not be shifted.
-            val (ranges, singles) = collapsePositionRuns(moves, stored.occupied)
+            val (ranges, singles) = stored.collapse(moves)
 
             // Order matters. Ranges shift by stored position, so they must run before anything
             // rewrites a row to its final position — otherwise a range would shift an already-
@@ -547,7 +544,7 @@ internal class SyncSupport(
          * [moves] is every row whose content is unchanged and whose position moved, as
          * (storedSortOrder → [PositionMove]). [occupied] counts how many rows of this source sit at
          * each position at the moment the ranges will run — *all* of them, not only the ones being
-         * moved ([StoredRows.occupied]).
+         * moved ([StoredRows]).
          *
          * A range statement says `sortOrder = sortOrder + delta WHERE sortOrder BETWEEN lo AND hi`,
          * so it hits every stored row in that span, including ones the caller never mentioned. That
@@ -561,7 +558,7 @@ internal class SyncSupport(
          */
         fun collapsePositionRuns(
             moves: List<Pair<Int, PositionMove>>,
-            occupied: Map<Int, Int>,
+            occupied: PositionCounts,
         ): Pair<List<PositionRange>, List<PositionMove>> {
             if (moves.isEmpty()) return emptyList<PositionRange>() to emptyList()
             val ranges = ArrayList<PositionRange>()
@@ -574,14 +571,17 @@ internal class SyncSupport(
                 val (startAt, _) = sorted[i]
                 val delta = sorted[i].second.sortOrder - startAt
                 var j = i + 1
-                // Extend while the next row sits at the very next occupied position and shifts by
-                // the same amount. Duplicate stored positions are allowed: several rows may share
-                // one slot, and they all move together or not at all.
+                // Extend while the next row shifts by the same amount and no other row sits before it.
+                // Free positions in between are fine, the statement finds nothing there: in an M3U
+                // playlist that mixes channels and films, the films are in a table of their own, and
+                // stopping at each of them made a re-sync one statement per handful of channels.
+                // Duplicate stored positions are allowed: several rows may share one slot, and they
+                // all move together or not at all.
                 while (j < sorted.size) {
                     val (at, move) = sorted[j]
                     val prevAt = sorted[j - 1].first
                     if (move.sortOrder - at != delta) break
-                    if (at != prevAt && at != prevAt + 1) break
+                    if (at > prevAt + 1 && !occupied.isFree(prevAt + 1, at)) break
                     j++
                 }
                 val run = sorted.subList(i, j)
@@ -597,7 +597,7 @@ internal class SyncSupport(
                         var end = k
                         while (end < run.size && run[end].first == at) end++
                         val here = run.subList(k, end)
-                        val safe = (occupied[at] ?: 0) == here.size
+                        val safe = occupied.at(at) == here.size
                         if (!safe) {
                             if (segment.isNotEmpty()) break
                             here.forEach { if (delta != 0) singles.add(it.second) }
@@ -663,34 +663,6 @@ internal data class ContentAdapter<T>(
     /** RemoteIds across a set of categories — the prune scope after a per-category fallback. */
     val remoteIdsInCategories: (suspend (sourceId: Long, categoryIds: List<Long>) -> List<String>)? = null,
 )
-
-/** What the DB already holds for one remote id: local row id, content hash, and provider position. */
-internal data class StoredRow(val id: Long, val contentHash: Int, val sortOrder: Int)
-
-/**
- * One source's stored rows as loaded at the start of a pass, plus how many rows sit at each
- * position right now. [byRemoteId] never changes during the pass; [occupied] follows every write,
- * because a pass is written chunk by chunk and a range statement shifts whatever is in its span
- * when it runs. Judged against the start-of-pass positions instead, a chunk shifted rows an earlier
- * chunk had already put in place: one TV re-sync left 1,129 positions shared by two to four films,
- * and each later re-sync moved those films again.
- */
-internal class StoredRows(
-    val byRemoteId: Map<String, StoredRow>,
-    val occupied: HashMap<Int, Int> = HashMap<Int, Int>(byRemoteId.size).also { counts ->
-        byRemoteId.values.forEach { counts.merge(it.sortOrder, 1, Int::plus) }
-    },
-) {
-    fun place(at: Int) {
-        occupied.merge(at, 1, Int::plus)
-    }
-
-    fun relocate(from: Int, to: Int) {
-        if (from == to) return
-        occupied.computeIfPresent(from) { _, n -> (n - 1).takeIf { it > 0 } }
-        place(to)
-    }
-}
 
 /** One row that only changed position: write the single column, never the whole entity. */
 internal data class PositionMove(val id: Long, val sortOrder: Int)

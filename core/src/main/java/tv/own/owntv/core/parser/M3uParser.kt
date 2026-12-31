@@ -86,6 +86,7 @@ class M3uParser {
         // Same story for the `#KODIPROP` stream properties: several lines describe one entry's licence
         // and its manifest type, and only the URL line knows the entry is complete.
         var pendingKodiProps: MutableMap<String, String>? = null
+        val attrs = LineAttrs()
         var firstLine = true
         if (debug) Log.d(TAG, "parse start")
 
@@ -100,31 +101,31 @@ class M3uParser {
                 line.isEmpty() -> Unit
 
                 line.startsWith("#EXTM3U") -> {
-                    val attrs = parseAttrs(line)
-                    header = M3uHeader(urlTvg = attrs.attr("url-tvg") ?: attrs.attr("x-tvg-url"))
-                    headerCorrectionMin = correctionMinutes(attrs.attr("catchup-correction")) ?: 0
+                    attrs.read(line)
+                    header = M3uHeader(urlTvg = attrs[Attr.URL_TVG] ?: attrs[Attr.X_TVG_URL])
+                    headerCorrectionMin = correctionMinutes(attrs[Attr.CATCHUP_CORRECTION]) ?: 0
                 }
 
                 line.startsWith("#EXTINF") -> {
-                    val attrs = parseAttrs(line)
+                    attrs.read(line)
                     pendingHeaders = null // a new entry starts; drop anything the previous one left
                     pendingKodiProps = null
-                    val catchup = attrs.attr("catchup") ?: attrs.attr("catchup-type")
+                    val catchup = attrs[Attr.CATCHUP] ?: attrs[Attr.CATCHUP_TYPE]
                     // Legacy SIPTV `timeshift="N"`: N days of archive in the `shift` convention. Only when
                     // the entry says nothing in the newer attributes, which win.
-                    val timeshiftDays = attrs.attr("timeshift")?.toIntOrNull()?.takeIf { catchup == null && it > 0 }
+                    val timeshiftDays = attrs[Attr.TIMESHIFT]?.toIntOrNull()?.takeIf { catchup == null && it > 0 }
                     pending = PendingExtInf(
                         name = displayName(line, attrs),
-                        logo = attrs.attr("tvg-logo"),
-                        groupTitle = attrs.attr("group-title"),
-                        tvgId = attrs.attr("tvg-id"),
-                        tvgChno = attrs.attr("tvg-chno")?.toIntOrNull(),
-                        type = attrs.attr("type"),
-                        tvgType = attrs.attr("tvg-type"),
+                        logo = attrs[Attr.LOGO],
+                        groupTitle = attrs[Attr.GROUP],
+                        tvgId = attrs[Attr.TVG_ID],
+                        tvgChno = attrs[Attr.NUMBER]?.toIntOrNull(),
+                        type = attrs[Attr.TYPE],
+                        tvgType = attrs[Attr.TVG_TYPE],
                         catchup = catchup ?: timeshiftDays?.let { "shift" },
-                        catchupSource = attrs.attr("catchup-source"),
-                        catchupDays = attrs.attr("catchup-days")?.toIntOrNull() ?: timeshiftDays,
-                        catchupCorrectionMin = correctionMinutes(attrs.attr("catchup-correction")) ?: headerCorrectionMin,
+                        catchupSource = attrs[Attr.CATCHUP_SOURCE],
+                        catchupDays = attrs[Attr.CATCHUP_DAYS]?.toIntOrNull() ?: timeshiftDays,
+                        catchupCorrectionMin = correctionMinutes(attrs[Attr.CATCHUP_CORRECTION]) ?: headerCorrectionMin,
                     )
                 }
 
@@ -243,31 +244,71 @@ class M3uParser {
         var callbackMs: Long = 0L,
     )
 
-    /**
-     * Extracts every `key="value"` attribute from an EXTINF/EXTM3U line in one left-to-right scan
-     * (the old per-key `indexOf` re-scanned the line ~10× per entry — the dominant parse cost on huge
-     * playlists — and could also mis-match a key that is a suffix of another, e.g. `type` inside
-     * `tvg-type="…"`). Keys are matched exactly and case-sensitively, as before.
-     */
-    private fun parseAttrs(line: String): Map<String, String> {
-        var eq = line.indexOf("=\"")
-        if (eq < 0) return emptyMap()
-        val map = HashMap<String, String>(12)
-        while (eq >= 0) {
-            val valueEnd = line.indexOf('"', eq + 2)
-            if (valueEnd < 0) break
-            var keyStart = eq
-            while (keyStart > 0) {
-                val c = line[keyStart - 1]
-                if (c.isLetterOrDigit() || c == '-' || c == '_') keyStart-- else break
-            }
-            if (keyStart < eq) map[line.substring(keyStart, eq)] = line.substring(eq + 2, valueEnd)
-            eq = line.indexOf("=\"", valueEnd + 1)
-        }
-        return map
+    /** The attributes the app reads. Keys are matched exactly and case-sensitively. */
+    private enum class Attr(val key: String) {
+        URL_TVG("url-tvg"),
+        X_TVG_URL("x-tvg-url"),
+        CATCHUP_CORRECTION("catchup-correction"),
+        CATCHUP("catchup"),
+        CATCHUP_TYPE("catchup-type"),
+        CATCHUP_SOURCE("catchup-source"),
+        CATCHUP_DAYS("catchup-days"),
+        TIMESHIFT("timeshift"),
+        LOGO("tvg-logo"),
+        GROUP("group-title"),
+        TVG_ID("tvg-id"),
+        TVG_NAME("tvg-name"),
+        TVG_TYPE("tvg-type"),
+        NUMBER("tvg-chno"),
+        TYPE("type"),
     }
 
-    private fun Map<String, String>.attr(key: String): String? = this[key]?.takeIf { it.isNotBlank() }
+    /**
+     * Finds every `key="value"` attribute of an EXTINF/EXTM3U line in one left-to-right scan
+     * (the old per-key `indexOf` re-scanned the line ~10× per entry — the dominant parse cost on huge
+     * playlists — and could also mis-match a key that is a suffix of another, e.g. `type` inside
+     * `tvg-type="…"`). Only where a value starts and ends is noted, in the same few numbers for every
+     * line of the playlist, so a line makes no map and no text beyond the values that are read.
+     */
+    private class LineAttrs {
+        private val known = Attr.values()
+        private var line = ""
+        private val starts = IntArray(known.size)
+        private val ends = IntArray(known.size)
+
+        fun read(line: String) {
+            this.line = line
+            starts.fill(-1)
+            var eq = line.indexOf("=\"")
+            while (eq >= 0) {
+                val valueEnd = line.indexOf('"', eq + 2)
+                if (valueEnd < 0) break
+                var keyStart = eq
+                while (keyStart > 0) {
+                    val c = line[keyStart - 1]
+                    if (c.isLetterOrDigit() || c == '-' || c == '_') keyStart-- else break
+                }
+                // A key given twice keeps its last value.
+                for (i in known.indices) {
+                    val key = known[i].key
+                    if (key.length == eq - keyStart && line.startsWith(key, keyStart)) {
+                        starts[i] = eq + 2
+                        ends[i] = valueEnd
+                        break
+                    }
+                }
+                eq = line.indexOf("=\"", valueEnd + 1)
+            }
+        }
+
+        /** The value of [attr], or null when the line has none or a blank one. */
+        operator fun get(attr: Attr): String? {
+            val start = starts[attr.ordinal]
+            if (start < 0) return null
+            for (i in start until ends[attr.ordinal]) if (!line[i].isWhitespace()) return line.substring(start, ends[attr.ordinal])
+            return null
+        }
+    }
 
     /**
      * The display name: everything after the first comma that sits outside a quoted attribute value.
@@ -283,12 +324,12 @@ class M3uParser {
      * the whole `#EXTINF…` line, or an empty string, as the title. An entry with neither is dropped
      * at its URL line as before.
      */
-    private fun displayName(line: String, attrs: Map<String, String>): String {
+    private fun displayName(line: String, attrs: LineAttrs): String {
         var inQuote = false
         for (i in line.indices) {
             when (line[i]) {
                 '"' -> inQuote = !inQuote
-                ',' -> if (!inQuote) return line.substring(i + 1).trim().ifBlank { attrs.attr("tvg-name").orEmpty() }
+                ',' -> if (!inQuote) return line.substring(i + 1).trim().ifBlank { attrs[Attr.TVG_NAME].orEmpty() }
             }
         }
         // Only an unbalanced quote arrives here with a comma still on the line. That line is
@@ -296,9 +337,9 @@ class M3uParser {
         // dropped. Without any comma, `tvg-name` is the only name there is.
         val last = line.lastIndexOf(',')
         return if (last >= 0) {
-            line.substring(last + 1).trim().ifBlank { attrs.attr("tvg-name").orEmpty() }
+            line.substring(last + 1).trim().ifBlank { attrs[Attr.TVG_NAME].orEmpty() }
         } else {
-            attrs.attr("tvg-name").orEmpty()
+            attrs[Attr.TVG_NAME].orEmpty()
         }
     }
 

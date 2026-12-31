@@ -3483,7 +3483,7 @@
 1	regex	core/src/main/java/tv/own/owntv/core/parser/EpgText.kt	(\\\\r\\\\n|\\\\n|\\\\r)+
 1	regex	core/src/main/java/tv/own/owntv/core/parser/EpgText.kt	[ \\t]{2,}
 1	technical	core/src/main/java/tv/own/owntv/core/parser/EpgText.kt	\\t
-1	empty	core/src/main/java/tv/own/owntv/core/parser/M3uParser.kt	\0
+2	empty	core/src/main/java/tv/own/owntv/core/parser/M3uParser.kt	\0
 1	protocol	core/src/main/java/tv/own/owntv/core/parser/M3uParser.kt	#
 1	technical	core/src/main/java/tv/own/owntv/core/parser/M3uParser.kt	#EXTHTTP:
 1	protocol	core/src/main/java/tv/own/owntv/core/parser/M3uParser.kt	#EXTINF
@@ -3498,7 +3498,7 @@
 1	protocol	core/src/main/java/tv/own/owntv/core/parser/M3uParser.kt	M3uParser
 1	technical	core/src/main/java/tv/own/owntv/core/parser/M3uParser.kt	UTF-8
 1	protocol	core/src/main/java/tv/own/owntv/core/parser/M3uParser.kt	catchup
-2	protocol	core/src/main/java/tv/own/owntv/core/parser/M3uParser.kt	catchup-correction
+1	protocol	core/src/main/java/tv/own/owntv/core/parser/M3uParser.kt	catchup-correction
 1	protocol	core/src/main/java/tv/own/owntv/core/parser/M3uParser.kt	catchup-days
 1	protocol	core/src/main/java/tv/own/owntv/core/parser/M3uParser.kt	catchup-source
 1	protocol	core/src/main/java/tv/own/owntv/core/parser/M3uParser.kt	catchup-type
@@ -3517,7 +3517,7 @@
 1	protocol	core/src/main/java/tv/own/owntv/core/parser/M3uParser.kt	tvg-chno
 1	protocol	core/src/main/java/tv/own/owntv/core/parser/M3uParser.kt	tvg-id
 1	protocol	core/src/main/java/tv/own/owntv/core/parser/M3uParser.kt	tvg-logo
-3	protocol	core/src/main/java/tv/own/owntv/core/parser/M3uParser.kt	tvg-name
+1	protocol	core/src/main/java/tv/own/owntv/core/parser/M3uParser.kt	tvg-name
 1	protocol	core/src/main/java/tv/own/owntv/core/parser/M3uParser.kt	tvg-type
 1	protocol	core/src/main/java/tv/own/owntv/core/parser/M3uParser.kt	type
 1	protocol	core/src/main/java/tv/own/owntv/core/parser/M3uParser.kt	url-tvg
@@ -3546,6 +3546,7 @@
 1	technical	core/src/main/java/tv/own/owntv/core/parser/XmltvDetails.kt	xmltv_ns
 1	protocol	core/src/main/java/tv/own/owntv/core/parser/XmltvParser.kt	\0
 1	regex	core/src/main/java/tv/own/owntv/core/parser/XmltvParser.kt	</tv\\s*>|<tv\\b[^>]*/>
+1	technical	core/src/main/java/tv/own/owntv/core/parser/XmltvParser.kt	Not enough memory to unpack the XZ guide
 1	protocol	core/src/main/java/tv/own/owntv/core/parser/XmltvParser.kt	Skipping malformed <channel> element
 1	protocol	core/src/main/java/tv/own/owntv/core/parser/XmltvParser.kt	Skipping malformed <programme> element
 1	protocol	core/src/main/java/tv/own/owntv/core/parser/XmltvParser.kt	XmltvParser
@@ -3712,6 +3713,8 @@
 1	technical	core/src/main/java/tv/own/owntv/core/player/AudioOutputDelay.kt	${it.key.name}=${it.value}
 1	technical	core/src/main/java/tv/own/owntv/core/player/AudioOutputDelay.kt	,
 2	compiler	core/src/main/java/tv/own/owntv/core/player/AudioOutputDelay.kt	InlinedApi
+1	log	core/src/main/java/tv/own/owntv/core/player/BoxMemory.kt	OwnTV-Memory
+1	log	core/src/main/java/tv/own/owntv/core/player/BoxMemory.kt	box $it total=${info.totalMem / 1_000_000}MB lowRam=${am.isLowRamDevice}
 1	technical	core/src/main/java/tv/own/owntv/core/player/EnginePinKey.kt	$sourceId:$mediaType:$it
 1	preference-key	core/src/main/java/tv/own/owntv/core/player/EnginePinKey.kt	CATCHUP
 2	empty	core/src/main/java/tv/own/owntv/core/player/ExternalPlayerLauncher.kt	\0
@@ -4131,15 +4134,15 @@
 1	log	core/src/main/java/tv/own/owntv/core/repository/EpgRepository.kt	EPG cache promote failed storeId=$storeId — cache skipped this run
 1	log	core/src/main/java/tv/own/owntv/core/repository/EpgRepository.kt	EPG channel filter sourceId=$storeId ids=${needed?.size ?: 0} active=${needed != null}
 1	log	core/src/main/java/tv/own/owntv/core/repository/EpgRepository.kt	EPG channel prune sourceId=$sourceId stale=${staleIds.size} ms=${SystemClock.elapsedRealtime() - startedAt}
-2	log	core/src/main/java/tv/own/owntv/core/repository/EpgRepository.kt	EPG channels store sourceId=$storeId rows=${channels.size} ms=$channelsMs
+1	log	core/src/main/java/tv/own/owntv/core/repository/EpgRepository.kt	EPG channels store sourceId=$storeId rows=${channelBuffer.size} ms=$channelsMs
 1	log	core/src/main/java/tv/own/owntv/core/repository/EpgRepository.kt	EPG hash preload sourceId=$storeId ms=${SystemClock.elapsedRealtime() - preloadStartedAt}
 1	log	core/src/main/java/tv/own/owntv/core/repository/EpgRepository.kt	EPG hash tracker cap ($maxEntries) reached for sourceId=$sourceId — further channels sync write-through
 1	log	core/src/main/java/tv/own/owntv/core/repository/EpgRepository.kt	EPG incremental sync sourceId=$storeId inserted=$inserted updated=$updated skipped=$skipped removedProgrammes=$removedProgrammes removedChannels=$removedChannels
 1	log	core/src/main/java/tv/own/owntv/core/repository/EpgRepository.kt	EPG portal sync storeId=$storeId portalSourceId=$portalSourceId method=${outcome.method}
-1	log	core/src/main/java/tv/own/owntv/core/repository/EpgRepository.kt	EPG programme prune sourceId=$sourceId unlisted=${stale.size} overflowed=${tracker.overflowed} ms=${SystemClock.elapsedRealtime() - startedAt}
+1	log	core/src/main/java/tv/own/owntv/core/repository/EpgRepository.kt	EPG programme prune sourceId=$sourceId unlisted=$count overflowed=${tracker.overflowed} ms=${SystemClock.elapsedRealtime() - startedAt}
 1	log	core/src/main/java/tv/own/owntv/core/repository/EpgRepository.kt	EPG prune sourceId=$storeId ms=${SystemClock.elapsedRealtime() - parsedAt}
 1	log	core/src/main/java/tv/own/owntv/core/repository/EpgRepository.kt	EPG sync incomplete — keeping partial (written=$writtenCount accepted=$processedCount inserted=$inserted updated=$updated skipped=$skipped)
-31	log	core/src/main/java/tv/own/owntv/core/repository/EpgRepository.kt	EpgRepository
+30	log	core/src/main/java/tv/own/owntv/core/repository/EpgRepository.kt	EpgRepository
 1	sql	core/src/main/java/tv/own/owntv/core/repository/EpgRepository.kt	FROM `epg_programmes` WHERE `$column` >= ? AND `$column` < ?
 1	protocol	core/src/main/java/tv/own/owntv/core/repository/EpgRepository.kt	Guide channels match no playlist channel
 1	protocol	core/src/main/java/tv/own/owntv/core/repository/EpgRepository.kt	Guide ended before its closing tag
@@ -4187,6 +4190,12 @@
 2	room-schema	core/src/main/java/tv/own/owntv/core/repository/EpgRepository.kt	stopMs
 1	log	core/src/main/java/tv/own/owntv/core/repository/EpgRepository.kt	windowBackH=${WINDOW_BACK_MS / 3_600_000} windowAheadH=${aheadMs / 3_600_000}
 1	technical	core/src/main/java/tv/own/owntv/core/repository/EpisodeMerge.kt	s${seasonNumber}e$episodeNumber
+1	empty	core/src/main/java/tv/own/owntv/core/repository/ProgrammeStash.kt	\0
+1	log	core/src/main/java/tv/own/owntv/core/repository/ProgrammeStash.kt	Guide rows stay in memory: ${e.message}
+1	technical	core/src/main/java/tv/own/owntv/core/repository/ProgrammeStash.kt	Little storage left
+1	log	core/src/main/java/tv/own/owntv/core/repository/ProgrammeStash.kt	ProgrammeStash
+1	file-path	core/src/main/java/tv/own/owntv/core/repository/ProgrammeStash.kt	guide
+1	technical	core/src/main/java/tv/own/owntv/core/repository/ProgrammeStash.kt	rw
 1	technical	core/src/main/java/tv/own/owntv/core/repository/SeriesRepository.kt	\0
 1	technical	core/src/main/java/tv/own/owntv/core/repository/SeriesRepository.kt	${season.id}:$epNo
 1	log	core/src/main/java/tv/own/owntv/core/repository/SeriesRepository.kt	${source.type} episode load failed seriesId=${series.id}
@@ -6278,6 +6287,7 @@
 1	protocol	core/src/main/java/tv/own/owntv/core/sync/JellyfinSyncer.kt	tv
 1	protocol	core/src/main/java/tv/own/owntv/core/sync/JellyfinSyncer.kt	tvshows
 1	protocol	core/src/main/java/tv/own/owntv/core/sync/JellyfinSyncer.kt	unknown
+2	assertion	core/src/main/java/tv/own/owntv/core/sync/KeyTables.kt	Only the hashes are kept
 2	technical	core/src/main/java/tv/own/owntv/core/sync/LocalPlaylistFile.kt	/
 2	url	core/src/main/java/tv/own/owntv/core/sync/LocalPlaylistFile.kt	content://
 2	url	core/src/main/java/tv/own/owntv/core/sync/LocalPlaylistFile.kt	file://
@@ -6286,9 +6296,8 @@
 1	technical	core/src/main/java/tv/own/owntv/core/sync/LocalPlaylistFile.kt	r
 1	log	core/src/main/java/tv/own/owntv/core/sync/M3uReclassifiedLive.kt	M3U reclassified live prune sourceId=$sourceId removed=${stale.size} ms=${SystemClock.elapsedRealtime() - start}
 1	log	core/src/main/java/tv/own/owntv/core/sync/M3uReclassifiedLive.kt	M3uReclassified
-1	preference-key	core/src/main/java/tv/own/owntv/core/sync/M3uSyncer.kt	
 1	technical	core/src/main/java/tv/own/owntv/core/sync/M3uSyncer.kt	$base$KEY_SEPARATOR#$n
-1	log	core/src/main/java/tv/own/owntv/core/sync/M3uSyncer.kt	$label hash map loaded sourceId=$sourceId size=${it.byRemoteId.size} ms=${SystemClock.elapsedRealtime() - start}
+1	log	core/src/main/java/tv/own/owntv/core/sync/M3uSyncer.kt	$label hash map loaded sourceId=$sourceId size=${it.size} ms=${SystemClock.elapsedRealtime() - start}
 1	technical	core/src/main/java/tv/own/owntv/core/sync/M3uSyncer.kt	$name$KEY_SEPARATOR${group.orEmpty()}
 1	technical	core/src/main/java/tv/own/owntv/core/sync/M3uSyncer.kt	${show.name.substringAfterLast(',').trim()}$KEY_SEPARATOR$group
 1	technical	core/src/main/java/tv/own/owntv/core/sync/M3uSyncer.kt	${show.name}$KEY_SEPARATOR$group
@@ -6441,7 +6450,7 @@
 1	technical	core/src/main/java/tv/own/owntv/core/sync/SyncSupport.kt	$label chunk applied phase=${phase.name} chunk=$chunkIndex raw=$rawCount accepted=${rows.size}
 1	technical	core/src/main/java/tv/own/owntv/core/sync/SyncSupport.kt	$label chunk skipped phase=${phase.name} chunk=$chunkIndex raw=$rawCount skipped=$skipped
 1	log	core/src/main/java/tv/own/owntv/core/sync/SyncSupport.kt	$label content prune sourceId=$sourceId stale=${stale.size} ms=${SystemClock.elapsedRealtime() - start}
-1	log	core/src/main/java/tv/own/owntv/core/sync/SyncSupport.kt	$label hash map loaded sourceId=$sourceId size=${it.byRemoteId.size} ms=${SystemClock.elapsedRealtime() - start}
+1	log	core/src/main/java/tv/own/owntv/core/sync/SyncSupport.kt	$label hash map loaded sourceId=$sourceId size=${it.size} ms=${SystemClock.elapsedRealtime() - start}
 1	log	core/src/main/java/tv/own/owntv/core/sync/SyncSupport.kt	$label prune skipped sourceId=$sourceId reason=catalog_shrink stored=$stored stale=$stale
 1	technical	core/src/main/java/tv/own/owntv/core/sync/SyncSupport.kt	$label stream done phase=${phase.name} chunks=$chunkIndex totalUnique=${total[0]}
 1	log	core/src/main/java/tv/own/owntv/core/sync/SyncSupport.kt	SyncManager
@@ -6487,7 +6496,7 @@
 1	technical	core/src/main/java/tv/own/owntv/core/sync/XtreamSyncer.kt	HTTP
 1	log	core/src/main/java/tv/own/owntv/core/sync/XtreamSyncer.kt	HTTP 401: panel rejected the username or password
 4	log	core/src/main/java/tv/own/owntv/core/sync/XtreamSyncer.kt	SyncManager
-1	log	core/src/main/java/tv/own/owntv/core/sync/XtreamSyncer.kt	Xtream sync scheduling sourceId=${s.id} contentTypes=$contentTypes concurrency=$PHASE_CONCURRENCY hlsSupported=${details?.hlsSupported} maxConnections=${details?.maxConnections} serverTimeZone=${details?.serverTimeZone}
+1	log	core/src/main/java/tv/own/owntv/core/sync/XtreamSyncer.kt	Xtream sync scheduling sourceId=${s.id} contentTypes=$contentTypes concurrency=${budget.phases} hlsSupported=${details?.hlsSupported} maxConnections=${details?.maxConnections} serverTimeZone=${details?.serverTimeZone}
 2	technical	core/src/main/java/tv/own/owntv/core/sync/XtreamSyncer.kt	channels
 1	technical	core/src/main/java/tv/own/owntv/core/sync/XtreamSyncer.kt	channels_fts
 1	log	core/src/main/java/tv/own/owntv/core/sync/XtreamSyncer.kt	complete=$complete newUnique=$delta totalUnique=${total[0]} ms=${SystemClock.elapsedRealtime() - categoryStart}

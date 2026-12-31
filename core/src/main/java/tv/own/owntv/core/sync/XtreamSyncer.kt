@@ -9,7 +9,6 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import tv.own.owntv.core.database.BulkInsertHelper
 import tv.own.owntv.core.database.entity.ChannelEntity
 import tv.own.owntv.core.database.entity.MovieEntity
@@ -31,6 +30,7 @@ internal class XtreamSyncer(
     private val xtream: XtreamClient,
     private val bulkInsertHelper: BulkInsertHelper,
     private val support: SyncSupport,
+    private val budget: ImportBudget = ImportBudget(),
 ) {
     suspend fun sync(s: SourceEntity, progress: SyncCounters, stats: SyncStatsCollector, contentTypes: SyncContentTypes) {
         val details = runCatching { xtream.fetchAccountDetails(s) }.getOrNull()
@@ -52,12 +52,18 @@ internal class XtreamSyncer(
             // The zone its timeshift `start` is written in — catch-up's Automatic time zone.
             support.sourceDao.updateServerTimeZone(s.id, details.serverTimeZone)
         }
-        val semaphore = Semaphore(PHASE_CONCURRENCY)
-        Log.i(TAG, "Xtream sync scheduling sourceId=${s.id} contentTypes=$contentTypes concurrency=$PHASE_CONCURRENCY hlsSupported=${details?.hlsSupported} maxConnections=${details?.maxConnections} serverTimeZone=${details?.serverTimeZone}")
+        val semaphore = Semaphore(budget.phases)
+        Log.i(TAG, "Xtream sync scheduling sourceId=${s.id} contentTypes=$contentTypes concurrency=${budget.phases} hlsSupported=${details?.hlsSupported} maxConnections=${details?.maxConnections} serverTimeZone=${details?.serverTimeZone}")
         coroutineScope {
-            if (contentTypes.live) async { semaphore.withPermit { syncLive(s, progress, stats) } }
-            if (contentTypes.movies) async { semaphore.withPermit { syncMovies(s, progress, stats) } }
-            if (contentTypes.series) async { semaphore.withPermit { syncSeries(s, progress, stats) } }
+            // A part gets its permit before it starts. Parts that raced for one could leave the channels for
+            // last, behind a whole film list. Released on completion, so also when it is cancelled unstarted.
+            suspend fun start(part: suspend () -> Unit) {
+                semaphore.acquire()
+                async { part() }.invokeOnCompletion { semaphore.release() }
+            }
+            if (contentTypes.live) start { syncLive(s, progress, stats) }
+            if (contentTypes.movies) start { syncMovies(s, progress, stats) }
+            if (contentTypes.series) start { syncSeries(s, progress, stats) }
         }
     }
 
@@ -261,7 +267,7 @@ internal class XtreamSyncer(
         // under several categories, the insert keeps only the first, and without the filter the
         // "unique" count reported to the import screen counted every copy (123,602 for 118,363 films).
         // Only a re-sync prunes against it.
-        val remoteIds = HashSet<String>()
+        val remoteIds = KeyHashSet()
         var done = false
         bulkInsertHelper.withOptimizedBulkInsert(
             p.table,
@@ -271,7 +277,7 @@ internal class XtreamSyncer(
         ) {
             val bulkStart = SystemClock.elapsedRealtime()
             Log.i(TAG, "$label bulk start sourceId=${s.id}")
-            val chunkSize = if (freshSource) BulkInsertHelper.CHUNK_FRESH else BulkInsertHelper.CHUNK
+            val chunkSize = if (freshSource) budget.freshChunk else budget.chunk
             done = bulkOrFallback(label) {
                 support.chunked<T, Boolean>(ctx, p.phase, label, progress, insertFn, total, remoteIds, p.adapter.remoteIdOf, chunkSize) { add ->
                     streams.bulk(add)
@@ -453,7 +459,7 @@ internal class XtreamSyncer(
             // A single failing category (e.g. it 512s/429s) is skipped — keep importing the other categories
             // rather than losing the whole section.
             val complete = try {
-                support.chunked<T, Boolean>(ctx, phase, label, progress, insert, total, seenKeys, uniqueKey) { add -> stream(cat) { add(it) } }
+                support.chunked<T, Boolean>(ctx, phase, label, progress, insert, total, seenKeys, uniqueKey, budget.chunk) { add -> stream(cat) { add(it) } }
             } catch (c: CancellationException) {
                 throw c
             } catch (e: Exception) {
@@ -500,15 +506,6 @@ internal class XtreamSyncer(
 
     companion object {
         private const val TAG = SyncSupport.TAG
-
-        /**
-         * How many of live/movies/series may be in flight at once. Three lets all of them overlap
-         * instead of leaving one waiting on the other two — the panel answers each phase with one
-         * bulk request, so this is three requests, not three streams, and a panel's `max_connections`
-         * limit counts streams. Raise it no further: the per-category fallback fans out underneath
-         * this, and a panel that rate-limits answers 429.
-         */
-        private const val PHASE_CONCURRENCY = 3
 
         /**
          * The categories the bulk stream list never referenced. A panel can serve a complete-looking

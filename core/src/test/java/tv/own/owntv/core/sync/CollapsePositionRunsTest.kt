@@ -23,8 +23,7 @@ class CollapsePositionRunsTest {
     private fun movesOf(vararg pairs: Pair<Int, Int>): List<Pair<Int, PositionMove>> =
         pairs.mapIndexed { i, (from, to) -> from to PositionMove(id = i + 1L, sortOrder = to) }
 
-    private fun occupiedOf(vararg sortOrders: Int): Map<Int, Int> =
-        sortOrders.toList().groupingBy { it }.eachCount()
+    private fun occupiedOf(vararg sortOrders: Int) = PositionCounts().apply { sortOrders.forEach(::add) }
 
     /**
      * Apply the collapsed plan to a table of (id → storedSortOrder) and compare against applying the
@@ -32,7 +31,7 @@ class CollapsePositionRunsTest {
      */
     private fun assertEquivalent(
         moves: List<Pair<Int, PositionMove>>,
-        occupied: Map<Int, Int>,
+        occupied: PositionCounts,
         table: Map<Long, Int>,
     ) {
         val (ranges, singles) = SyncSupport.collapsePositionRuns(moves, occupied)
@@ -177,8 +176,21 @@ class CollapsePositionRunsTest {
     }
 
     @Test
+    fun `free positions inside a span do not split it`() {
+        // 12 to 14 and 16 hold films, which are in a table of their own.
+        val moves = movesOf(10 to 8, 11 to 9, 15 to 13, 17 to 15)
+        val occupied = occupiedOf(10, 11, 15, 17)
+
+        val (ranges, singles) = SyncSupport.collapsePositionRuns(moves, occupied)
+
+        assertEquals(listOf(PositionRange(10, 17, -2)), ranges)
+        assertTrue(singles.isEmpty())
+        assertEquivalent(moves, occupied, tableOf(moves))
+    }
+
+    @Test
     fun `an empty move set produces nothing`() {
-        val (ranges, singles) = SyncSupport.collapsePositionRuns(emptyList(), emptyMap())
+        val (ranges, singles) = SyncSupport.collapsePositionRuns(emptyList(), PositionCounts())
         assertTrue(ranges.isEmpty())
         assertTrue(singles.isEmpty())
     }
@@ -188,7 +200,7 @@ class CollapsePositionRunsTest {
         // Measured: 30,689 channels, every one shifted by exactly -2 after two removals near the top.
         val n = 30_689
         val moves = (0 until n).map { (it + 2) to PositionMove(it + 1L, it) }
-        val occupied = (0 until n).associate { (it + 2) to 1 }
+        val occupied = occupiedOf(*IntArray(n) { it + 2 })
 
         val (ranges, singles) = SyncSupport.collapsePositionRuns(moves, occupied)
 

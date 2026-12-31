@@ -11,10 +11,25 @@ object EpgText {
     private val spaces = Regex("""[ \t]{2,}""")
 
     fun clean(text: String?): String? = text
-        ?.replace(lineBreaks, "\n")
-        ?.replace("\\t", " ")
-        ?.replace(spaces, " ")
-        ?.lines()?.joinToString("\n") { it.trim() }
+        ?.let { if (isTidy(it)) it else tidied(it) }
         ?.trim()
         ?.takeIf { it.isNotEmpty() }
+
+    /** One line, no escape code, no run of spaces: nearly every text of a guide, and there are 100,000 of them. */
+    private fun isTidy(text: String): Boolean {
+        var wasSpace = false
+        for (c in text) {
+            if (c == '\\' || c == '\n' || c == '\r') return false
+            val isSpace = c == ' ' || c == '\t'
+            if (isSpace && wasSpace) return false
+            wasSpace = isSpace
+        }
+        return true
+    }
+
+    private fun tidied(text: String): String = text
+        .replace(lineBreaks, "\n")
+        .replace("\\t", " ")
+        .replace(spaces, " ")
+        .lines().joinToString("\n") { it.trim() }
 }

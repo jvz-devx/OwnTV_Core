@@ -180,7 +180,7 @@ internal class StalkerSyncer(
             }
         }
         val total = intArrayOf(0)
-        val remoteIds = if (freshSource) null else HashSet<String>()
+        val remoteIds = if (freshSource) null else KeyHashSet()
         // Genres/pages this pass could not fetch. A non-zero count means remoteIds is incomplete,
         // so pruning against it would delete the missing genres' channels as "stale".
         val pageFailures = java.util.concurrent.atomic.AtomicInteger(0)
@@ -562,7 +562,7 @@ internal class StalkerSyncer(
             { rows -> support.upsertStable(rows, hashDeferred!!, adapter) }
         }
         val total = intArrayOf(0)
-        val remoteIds = if (freshSource) null else HashSet<String>()
+        val remoteIds = if (freshSource) null else KeyHashSet()
         var emitted = 0
         // Hoisted out of the fetch scope: a non-zero count means at least one category is partially
         // (or wholly) missing from this pass, so the prune below must be skipped — otherwise the

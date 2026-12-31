@@ -28,6 +28,19 @@ class EpgTextTest {
         assertEquals("A sharp-witted idealist makes a wish.", EpgText.clean("A sharp-witted idealist makes a wish."))
     }
 
+    /** The rules in full, on texts of every mix of what they are about. */
+    @Test
+    fun `a tidy text gets the same answer without the rules`() {
+        fun inFull(text: String) = text.replace(Regex("""(\\r\\n|\\n|\\r)+"""), "\n").replace("\\t", " ").replace(Regex("""[ \t]{2,}"""), " ")
+            .lines().joinToString("\n") { it.trim() }.trim().takeIf { it.isNotEmpty() }
+        val pieces = listOf("a", "Б", " ", " ", "\t", "\n", "\r", "\\n", "\\r", "\\t", "\\", "\u00A0", "\u2028", ".")
+        val random = java.util.Random(6)
+        repeat(50_000) {
+            val text = (0..random.nextInt(7)).joinToString("") { pieces[random.nextInt(if (random.nextBoolean()) 5 else pieces.size)] }
+            assertEquals(inFull(text), EpgText.clean(text))
+        }
+    }
+
     @Test
     fun `nothing left means no synopsis`() {
         assertNull(EpgText.clean("""\r\n"""))
