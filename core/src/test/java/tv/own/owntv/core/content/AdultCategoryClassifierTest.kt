@@ -8,6 +8,15 @@ import tv.own.owntv.core.model.MediaType
 
 class AdultCategoryClassifierTest {
     @Test
+    fun `an answer stays the same when asked again, also after thousands of other names`() {
+        repeat(2) {
+            assertTrue(AdultCategoryClassifier.isAdult("XXX 18+"))
+            assertFalse(AdultCategoryClassifier.isAdult("Adult Swim"))
+            repeat(5_000) { assertFalse(AdultCategoryClassifier.isAdult("Drama $it")) }
+        }
+    }
+
+    @Test
     fun `recognizes common provider adult category names`() {
         listOf(
             "ADULT",

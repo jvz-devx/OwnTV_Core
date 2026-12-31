@@ -185,10 +185,12 @@ class TvHomeRepository(
             .filter { it.syncLive }
             .map { it.id }
             .toSet()
+        // Most recent channels share a few groups, and each question reads the profile, the group and the locks.
+        val visibleGroups = HashMap<Long?, Boolean>()
         val recentChannels = channelDao.recentlyWatched(profileId, RECENT_LIVE_MAX_ITEMS * 2).first()
             .filter { it.sourceId in liveSourceIds }
             .filter { !isHidden(customizations, it) }
-            .filter { launcherPlanner.isCategoryVisibleToProfile(profileId, it.categoryId) }
+            .filter { ch -> visibleGroups.getOrPut(ch.categoryId) { launcherPlanner.isCategoryVisibleToProfile(profileId, ch.categoryId) } }
             .distinctBy { it.id }
             .take(RECENT_LIVE_MAX_ITEMS)
         val existingRows = tvProviderProgramDao.getForSurface(profileId, TvProviderSurface.RECENT_LIVE)
@@ -284,9 +286,10 @@ class TvHomeRepository(
             return
         }
 
-        val episodes = launcherPlanner.orderedEpisodes(show.id)
-        val currentIndex = episodes.indexOfFirst { it.id == episode.id }
         val isComplete = launcherPlanner.isCompleted(positionMs, durationMs)
+        // Only a finished episode needs the list of its show, for the one after it.
+        val episodes = if (isComplete) launcherPlanner.orderedEpisodes(show.id) else emptyList()
+        val currentIndex = episodes.indexOfFirst { it.id == episode.id }
         val currentGroupId = launcherPlanner.episodeStableKeyHash(show, episode)
         val existingCurrent = tvProviderProgramDao.find(profileId, TvProviderSurface.WATCH_NEXT, MediaType.EPISODE, currentGroupId)
         if (!launcherPlanner.isCategoryVisibleToProfile(profileId, show.categoryId)) {

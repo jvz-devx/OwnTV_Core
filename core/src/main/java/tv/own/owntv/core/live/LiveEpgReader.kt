@@ -1,5 +1,6 @@
 package tv.own.owntv.core.live
 
+import android.util.LruCache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
@@ -48,6 +49,10 @@ private const val CACHE_TTL_MS = 5 * 60_000L
 internal fun cachedNowNextUsable(cachedAt: Long, data: EpgNowNext, now: Long): Boolean =
     now - cachedAt < CACHE_TTL_MS && data.now.let { it == null || it.stopMs > now }
 
+/** Channels whose guide is kept. More than the 400 rows a channel list holds at once, or a list would
+ *  push out what it is about to show. */
+private const val MAX_CACHED_CHANNELS = 500
+
 /** How many entries the provider's short-EPG endpoint is asked for. Its own practical maximum. */
 private const val SHORT_EPG_LIMIT = 8
 
@@ -78,18 +83,18 @@ class LiveEpgReader(
 
     /** Written from the IO dispatcher (the now/next fetch) and cleared from Main (EPG mapping/shift
      *  changes), so it cannot be a plain HashMap — concurrent structural modification of one is
-     *  undefined, up to a corrupt table or an infinite loop inside `get`. */
-    private val cache = java.util.concurrent.ConcurrentHashMap<Long, CachedEpg>()
+     *  undefined, up to a corrupt table or an infinite loop inside `get`. The least used go first. */
+    private val cache = LruCache<Long, CachedEpg>(MAX_CACHED_CHANNELS)
 
     private data class CachedRows(val at: Long, val rows: List<EpgProgrammeEntity>)
 
     /** Provider-fetched guide rows per channel, so the grid and the preview share one request. */
-    private val providerRows = java.util.concurrent.ConcurrentHashMap<Long, CachedRows>()
+    private val providerRows = LruCache<Long, CachedRows>(MAX_CACHED_CHANNELS)
 
     /** Drop everything cached — the global guide offset moved, and both caches hold shifted times. */
     fun clearCache() {
-        cache.clear()
-        providerRows.clear()
+        cache.evictAll()
+        providerRows.evictAll()
     }
 
     /** Drop what is cached for one channel (its EPG match or per-channel shift changed). */
@@ -127,7 +132,7 @@ class LiveEpgReader(
                     val days = runCatching { epgDao.coverageDays(epgKey) }.getOrNull()?.takeIf { it > 0 }
                     fun EpgProgrammeEntity.shifted() = EpgShift.apply(this, shift).toXt()
                     val result = EpgNowNext(nowProg?.shifted(), nextProg?.shifted(), future.drop(1).take(4).map { it.shifted() }, previous = prevProg?.shifted(), coverageDays = days, nowDetails = nowProg?.details)
-                    cache[ch.id] = CachedEpg(now, result)
+                    cache.put(ch.id, CachedEpg(now, result))
                     return@withContext result
                 }
             }
@@ -143,7 +148,7 @@ class LiveEpgReader(
             // Short-EPG responses sometimes include the just-finished programme — surface it as "Before".
             val previous = entries.filter { it.stopMs <= (current?.startMs ?: now) }.maxByOrNull { it.stopMs }
             val result = EpgNowNext(current, future.firstOrNull(), future.drop(1).take(4), previous = previous)
-            cache[ch.id] = CachedEpg(now, result)
+            cache.put(ch.id, CachedEpg(now, result))
             result
         }
 
@@ -217,7 +222,7 @@ class LiveEpgReader(
                 description = it.description,
             )
         }.sortedBy { it.startMs }
-        providerRows[channel.id] = CachedRows(now, rows)
+        providerRows.put(channel.id, CachedRows(now, rows))
         rows
     }
 
