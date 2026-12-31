@@ -20,6 +20,7 @@ class PlayerBudgetTest {
         assertEquals("a 2 GB television", BoxMemory.TV, BoxMemory.of(1_950_000_000, false))
         assertEquals(BoxMemory.TV, BoxMemory.of(3 * gib - 1, false))
         assertEquals(BoxMemory.ROOMY, BoxMemory.of(3 * gib, false))
+        assertEquals("a system that does not say", BoxMemory.TV, BoxMemory.of(0, false))
         assertEquals("Android says so itself", BoxMemory.TINY, BoxMemory.of(2_000_000_000, true))
     }
 
