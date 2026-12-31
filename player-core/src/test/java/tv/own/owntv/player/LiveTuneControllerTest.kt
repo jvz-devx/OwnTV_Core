@@ -474,6 +474,24 @@ class LiveTuneControllerTest {
     }
 
     @Test
+    fun `the log says how long a tune took to reach mpv, only while it is on`() = runTest {
+        val before = LiveDiagnosticsLog.enabled
+        try {
+            for ((id, on) in listOf(9_301L to true, 9_302L to false)) {
+                LiveDiagnosticsLog.enabled = on
+                val engines = FakeEngines().apply { exoUrl = "http://preview.invalid/x" }
+                controller(engines, FakeHost(this).apply { preference = EnginePreference.MPV_FIRST }).tune(channel(id))
+                advanceTimeBy(OwnTVPlayer.SURFACE_HANDOFF_MS + 1)
+                assertTrue(engines.log.contains("mpv:${channel(id).streamUrl}"))
+                val line = "'ch$id' handed to mpv ${OwnTVPlayer.SURFACE_HANDOFF_MS}ms after the tune"
+                assertEquals(on, LiveDiagnosticsLog.snapshot().contains(line))
+            }
+        } finally {
+            LiveDiagnosticsLog.enabled = before
+        }
+    }
+
+    @Test
     fun `a tune on mpv with nothing on ExoPlayer does not wait for a decoder`() = runTest {
         val engines = FakeEngines()
         val host = FakeHost(this).apply { preference = EnginePreference.MPV_FIRST }

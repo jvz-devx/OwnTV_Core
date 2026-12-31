@@ -335,6 +335,34 @@ class LiveEngineReloadTest {
         runUntil { players.size > following }
     }
 
+    // --- the log --------------------------------------------------------------------------------------
+
+    @Test
+    fun theLogSaysWhenAChannelWasReadyAndWhenAStopFreedItsVideoDecoder() {
+        fun logSince(mark: String) = LiveDiagnosticsLog.snapshot().substringAfterLast(mark)
+        val before = LiveDiagnosticsLog.enabled
+        try {
+            LiveDiagnosticsLog.enabled = true
+            LiveDiagnosticsLog.event("mark-on")
+            SystemClock.setCurrentTimeMillis(1_000_000L)
+            playing(url("/window/live.m3u8")) // goes on by itself: the short sample ends and frees its decoder
+            assertTrue(logSince("mark-on"), Regex("ready after \\d+ms").containsMatchIn(logSince("mark-on")))
+            engine.stop()
+            engine.stop() // as a hand-over to mpv does after the preview was stopped
+            runUntil { Regex("video decoder released: .*, \\d+ms after the stop").containsMatchIn(logSince("mark-on")) }
+
+            LiveDiagnosticsLog.enabled = false
+            LiveDiagnosticsLog.event("mark-off")
+            playing(url("/window/live.m3u8"))
+            engine.stop()
+            settle()
+            val off = logSince("mark-off")
+            assertFalse(off, "ready after" in off || "video decoder released" in off)
+        } finally {
+            LiveDiagnosticsLog.enabled = before
+        }
+    }
+
     // --- failures ------------------------------------------------------------------------------------
 
     @Test
