@@ -41,9 +41,13 @@ internal class TsRecorder(
     )
 
     /** While joining: what came before it is clear that this is MPEG-TS at all. */
-    private var unclear: ByteArrayOutputStream? = ByteArrayOutputStream().takeIf { memory.clockMs != null }
+    private var unclear: Bytes? = Bytes(DEFAULT_BUFFER_SIZE).takeIf { memory.clockMs != null }
     private var joining = memory.clockMs != null
     private var fed = 0L
+
+    /** One for every read: after a reconnect every byte of the rest of the recording comes through [join]. */
+    private var batch: Bytes? = null
+    private val finder = CutFinder()
 
     init {
         output.beginStream()
@@ -72,22 +76,30 @@ internal class TsRecorder(
     }
 
     private fun watch(bytes: ByteArray, length: Int) {
-        val finder = CutFinder(bytes)
+        finder.begin(bytes)
         cutter.feed(bytes, 0, length, finder)
         val found = output.isFull && finder.cutAt >= 0
         if (!found && !output.isOverfull) return output.write(bytes, 0, length)
         val at = if (found) finder.cutAt else 0
         output.write(bytes, 0, at)
         output.nextPart()
-        if (found) output.write(finder.lead.toByteArray(), 0, finder.lead.size())
+        if (found) finder.lead.moveTo(output)
         output.write(bytes, at, length - at)
     }
 
     /** Where in this chunk a new file may begin, and the packets it needs first: the tables. */
-    private class CutFinder(private val chunk: ByteArray) : TsCutter.Sink {
-        val lead = ByteArrayOutputStream()
+    private class CutFinder : TsCutter.Sink {
+        val lead = Bytes(2 * TsCutter.PACKET)
         var cutAt = -1
         private var looking = false
+        private var chunk: ByteArray? = null
+
+        fun begin(bytes: ByteArray) {
+            chunk = bytes
+            lead.reset()
+            cutAt = -1
+            looking = false
+        }
 
         override fun cut(durationMs: Long) {
             if (cutAt < 0) looking = true
@@ -106,26 +118,41 @@ internal class TsRecorder(
 
     private fun join(bytes: ByteArray, length: Int) {
         unclear?.write(bytes, 0, length)
-        val batch = ByteArrayOutputStream(length)
-        cutter.feed(bytes, 0, length, object : TsCutter.Sink {
-            override fun write(bytes: ByteArray, offset: Int, length: Int) = batch.write(bytes, offset, length)
-            override fun cut(durationMs: Long) {
-                if (!output.isFull) return
-                output.write(batch.toByteArray(), 0, batch.size())
-                batch.reset()
-                output.nextPart()
-            }
-        })
+        // Room for what was carried over and the tables, so that it never has to grow.
+        val batch = batch ?: Bytes(bytes.size + 8 * TsCutter.PACKET).also { batch = it }
+        batch.reset() // a write that failed may have left something
+        cutter.feed(bytes, 0, length, joined)
         if (cutter.synced) unclear = null
-        if (batch.size() > 0) output.write(batch.toByteArray(), 0, batch.size())
+        if (batch.size() > 0) batch.moveTo(output)
         val held = unclear ?: return
         if (held.size() <= NOT_TS_BYTES) return
         // Another kind of stream now: kept as it is, like one that never was TS.
-        output.write(held.toByteArray(), 0, held.size())
+        held.moveTo(output)
         unclear = null
         joining = false
         memory.clockMs = null
         memory.startMs = null
+    }
+
+    /** Gathers what [join] keeps of one read, so that the file gets it in one piece. */
+    private val joined = object : TsCutter.Sink {
+        override fun write(bytes: ByteArray, offset: Int, length: Int) {
+            batch?.write(bytes, offset, length)
+        }
+
+        override fun cut(durationMs: Long) {
+            if (!output.isFull) return
+            batch?.moveTo(output)
+            output.nextPart()
+        }
+    }
+
+    /** Hands its own array to the file instead of a copy of it. */
+    private class Bytes(size: Int) : ByteArrayOutputStream(size) {
+        fun moveTo(output: RecordingOutput) {
+            output.write(buf, 0, count)
+            reset()
+        }
     }
 
     private companion object {
