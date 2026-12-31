@@ -145,6 +145,7 @@ class HeroPreviewEngine(
             stop()
             return
         }
+        if (android.os.SystemClock.elapsedRealtime() < restsUntilMs) return // nothing plays: it was stopped then
         val headers = tv.own.owntv.core.network.StreamHeaders.decode(httpHeaders)
         // An item's own User-Agent is more specific than the source-wide one, so it wins — same rule as
         // the live and VOD engines.
@@ -200,10 +201,16 @@ class HeroPreviewEngine(
         if (player != null && budget().box.isWeak) idleRelease.arm(IDLE_RELEASE_MS)
     }
 
+    /** When the still picture alone is shown until, on the clock of [android.os.SystemClock.elapsedRealtime]. */
+    private var restsUntilMs = 0L
+
     /** Critical memory pressure. On a weak box the preview gives way to the still picture under it: it is
-     *  decoration, and what it holds is what keeps the app alive. */
+     *  decoration, and what it holds is what keeps the app alive. It stays away for [PRESSURE_REST_MS], or the
+     *  next title would build the player again in the same shortage. */
     fun onMemoryPressure() {
         if (!budget().box.isWeak) return
+        restsUntilMs = android.os.SystemClock.elapsedRealtime() + PRESSURE_REST_MS
+        if (player == null) return
         stop()
         dropPlayer()
     }
@@ -277,6 +284,8 @@ class HeroPreviewEngine(
 
         /** Long, so moving along Home keeps the player: building one takes the main thread for a moment. */
         internal const val IDLE_RELEASE_MS = 60_000L
+
+        internal const val PRESSURE_REST_MS = 5 * 60_000L
 
         /** No first frame within this window → give up and leave the poster showing. Armed at load;
          *  shared with [ExoSubtitleEngine]'s budget — see [NoFrameWatchdog] for the reasoning. */

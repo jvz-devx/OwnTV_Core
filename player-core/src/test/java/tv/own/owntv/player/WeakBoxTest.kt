@@ -228,6 +228,21 @@ class WeakBoxTest {
         critical()
         assertNull(hero.player)
         assertEquals(HeroPreviewEngine.State.IDLE, hero.state.value)
+        hero.play("http://127.0.0.1:1/d.mp4"); h.idle()
+        assertNull("the next title does not build it again", hero.player)
+        h.advance(HeroPreviewEngine.PRESSURE_REST_MS)
+        hero.play("http://127.0.0.1:1/d.mp4"); h.idle()
+        assertNotNull("the shortage is over", hero.player)
+    }
+
+    @Test
+    fun `the preview stays away as long as an Android 14 box is short`() {
+        box(tiny)
+        engines.onAppForegrounded()
+        memory(availMib = 90)
+        h.advance(HeroPreviewEngine.PRESSURE_REST_MS + 60_000)
+        hero.play("http://127.0.0.1:1/a.mp4"); h.idle()
+        assertNull(hero.player)
     }
 
     @Test

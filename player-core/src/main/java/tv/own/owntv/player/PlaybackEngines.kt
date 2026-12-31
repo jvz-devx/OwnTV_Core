@@ -80,6 +80,8 @@ class PlaybackEngines(
                 }
                 if (isNewForEngines) pressEngines(pressure)
                 if (isNewForApp) pressApp(pressure)
+                // Every time: the preview stays away for as long as the shortage lasts, and some minutes after.
+                if (pressure == MemoryPressure.CRITICAL) heroPreview?.onMemoryPressure()
                 delay(MEMORY_POLL_MS)
             }
         } finally {
@@ -93,6 +95,7 @@ class PlaybackEngines(
         if (pressure == MemoryPressure.NONE) return
         pressEngines(pressure)
         pressApp(pressure)
+        if (pressure == MemoryPressure.CRITICAL) heroPreview?.onMemoryPressure()
     }
 
     private fun pressEngines(pressure: MemoryPressure) {
@@ -105,13 +108,9 @@ class PlaybackEngines(
         }
     }
 
-    /** What is not a stream the user is watching: an mpv left over from a film, the silent preview on Home,
-     *  and whoever listens to [MemoryAlarm]. */
+    /** What is not a stream: an mpv left over from a film, and whoever listens to [MemoryAlarm]. */
     private fun pressApp(pressure: MemoryPressure) {
-        if (pressure == MemoryPressure.CRITICAL) {
-            player.releaseIdleCore()
-            heroPreview?.onMemoryPressure()
-        }
+        if (pressure == MemoryPressure.CRITICAL) player.releaseIdleCore()
         MemoryAlarm.raise(pressure)
     }
 
