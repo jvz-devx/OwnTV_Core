@@ -284,9 +284,12 @@ class EpgSyncStoredGuideTest {
         val filler = (0 until 5000).map { programme("stranger", it % 40, it % 40 + 1, "filler ${it * 7919L}") }
         val whole = feed(programme("replay", -1, 1, "on now, renamed"), *filler.toTypedArray(), programme("replay", 1, 2, "next"))
         val zipped = ByteArrayOutputStream().also { GZIPOutputStream(it).use { gz -> gz.write(whole.toByteArray()) } }.toByteArray()
-        cache.writeBytes(zipped.copyOf(zipped.size - 12))
-        assertEquals(emptySet<String>(), runBlocking { repository.fillFromCache(setOf("replay")) })
-        assertEquals(listOf("two days ago", "a while ago", "on now", "next"), titles("replay"))
+        // A cut gzip is an error to read; a text that stops inside a title just ends.
+        for (copy in listOf(zipped.copyOf(zipped.size - 12), whole.substringBefore("next</title>").toByteArray())) {
+            cache.writeBytes(copy)
+            assertEquals(emptySet<String>(), runBlocking { repository.fillFromCache(setOf("replay")) })
+            assertEquals(listOf("two days ago", "a while ago", "on now", "next"), titles("replay"))
+        }
     }
 
     @Test

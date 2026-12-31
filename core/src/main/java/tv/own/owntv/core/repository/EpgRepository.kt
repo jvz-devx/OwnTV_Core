@@ -878,6 +878,9 @@ class EpgRepository(
                             channelFilter = keys + variants.keys,
                         )
                     }
+                }.onSuccess { feed ->
+                    // It also ends without an error when the copy just stops halfway.
+                    if (!feed.complete) failed += storeId
                 }.onFailure {
                     if (it is CancellationException) throw it
                     failed += storeId
