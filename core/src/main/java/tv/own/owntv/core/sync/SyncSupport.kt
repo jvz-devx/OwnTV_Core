@@ -571,14 +571,17 @@ internal class SyncSupport(
                 val (startAt, _) = sorted[i]
                 val delta = sorted[i].second.sortOrder - startAt
                 var j = i + 1
-                // Extend while the next row sits at the very next occupied position and shifts by
-                // the same amount. Duplicate stored positions are allowed: several rows may share
-                // one slot, and they all move together or not at all.
+                // Extend while the next row shifts by the same amount and no other row sits before it.
+                // Free positions in between are fine, the statement finds nothing there: in an M3U
+                // playlist that mixes channels and films, the films are in a table of their own, and
+                // stopping at each of them made a re-sync one statement per handful of channels.
+                // Duplicate stored positions are allowed: several rows may share one slot, and they
+                // all move together or not at all.
                 while (j < sorted.size) {
                     val (at, move) = sorted[j]
                     val prevAt = sorted[j - 1].first
                     if (move.sortOrder - at != delta) break
-                    if (at != prevAt && at != prevAt + 1) break
+                    if (at > prevAt + 1 && !occupied.isFree(prevAt + 1, at)) break
                     j++
                 }
                 val run = sorted.subList(i, j)

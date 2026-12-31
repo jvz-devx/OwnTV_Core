@@ -176,6 +176,19 @@ class CollapsePositionRunsTest {
     }
 
     @Test
+    fun `free positions inside a span do not split it`() {
+        // 12 to 14 and 16 hold films, which are in a table of their own.
+        val moves = movesOf(10 to 8, 11 to 9, 15 to 13, 17 to 15)
+        val occupied = occupiedOf(10, 11, 15, 17)
+
+        val (ranges, singles) = SyncSupport.collapsePositionRuns(moves, occupied)
+
+        assertEquals(listOf(PositionRange(10, 17, -2)), ranges)
+        assertTrue(singles.isEmpty())
+        assertEquivalent(moves, occupied, tableOf(moves))
+    }
+
+    @Test
     fun `an empty move set produces nothing`() {
         val (ranges, singles) = SyncSupport.collapsePositionRuns(emptyList(), PositionCounts())
         assertTrue(ranges.isEmpty())

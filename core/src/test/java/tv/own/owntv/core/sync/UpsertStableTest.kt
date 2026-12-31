@@ -283,6 +283,35 @@ class UpsertStableTest {
             assertEquals("seed $seed", expected, table.positions)
         }
     }
+
+    /**
+     * An M3U playlist with channels and films by turns: one list of positions, two tables. The films'
+     * positions are free in the channels' table, so a shift of the whole list still goes in a few ranges.
+     */
+    @Test
+    fun `free positions of another table do not break up a range, and random gaps end in provider order`() = runBlocking {
+        repeat(300) { seed ->
+            val random = java.util.Random(seed.toLong())
+            fun placed(keys: List<String>): Map<String, Int> {
+                var at = 0
+                return keys.associateWith { at.also { at += 1 + (it.hashCode() and 3) } }
+            }
+            val oldKeys = (0 until 80).map { "r$it" }
+            val table = SimulatedTable(placed(oldKeys))
+            val snapshot = table.snapshot()
+            val provider = oldKeys.toMutableList()
+            val dropped = HashSet<String>()
+            repeat(random.nextInt(4)) { dropped.add(provider.removeAt(random.nextInt(provider.size))) }
+            repeat(1 + random.nextInt(4)) { provider.add(random.nextInt(provider.size + 1), "n$seed-$it") }
+            val rows = placed(provider).map { (key, at) -> Row(remoteId = key, name = key, sortOrder = at) }
+
+            val ranges = rows.chunked(40).sumOf { SyncSupport.upsertStable(it, snapshot, table.adapter).movedByRange }
+
+            val expected = placed(provider) + dropped.associateWith { snapshot.sortOrderAt(snapshot.find(it)) }
+            assertEquals("seed $seed", expected, table.positions)
+            assertTrue("seed $seed: $ranges ranges", ranges <= 24)
+        }
+    }
 }
 
 /** A stored row as these tests write it down, and [StoredRows] as a sync loads them. */
