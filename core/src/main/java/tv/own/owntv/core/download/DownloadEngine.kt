@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -143,6 +144,9 @@ class DownloadEngine(
         // app and not only in the notification shade.
         val report: (DownloadProgress) -> Unit = { activityTracker.progress(it); onProgress(it) }
         val seen = mutableSetOf<Long>()
+        // A worker that was replaced may still be letting go of its file. Before the queue is read, so a pause
+        // made meanwhile counts.
+        active.values.joinAll()
         while (currentCoroutineContext().isActive) {
             queueDirty = false
             val waiting = downloadDao.pending().filter { it.id !in suppressed && it.id !in seen }

@@ -228,6 +228,33 @@ class DownloadEngineRunTest {
     }
 
     @Test
+    fun `a new worker waits until the one before it has let go of the file`() = runBlocking {
+        ranges = false
+        film = Random(9).nextBytes(2_000_000)
+        val goOn = CountDownLatch(1)
+        send = { from, until, out ->
+            // The first connection falls silent halfway.
+            if (asked.size == 1) {
+                out.write(film, from, 1_000_000)
+                out.flush()
+                goOn.await(5, TimeUnit.SECONDS)
+            } else {
+                out.write(film, from, until - from)
+            }
+        }
+        val work = scope.launch { engine.drainQueue {} }
+        while (file.length() < 1_000_000) Thread.sleep(20)
+        Thread.sleep(100) // now it waits for more
+        work.cancel()
+        val next = scope.launch { engine.drainQueue {} }
+        Thread.sleep(500)
+        assertEquals("connections", 1, asked.size)
+        goOn.countDown()
+        withTimeout(20_000) { next.join() }
+        assertWhole()
+    }
+
+    @Test
     fun `a download in pieces that is stopped while it reports its progress ends`() = runBlocking {
         film = Random(7).nextBytes(50_000_000)
         val work = scope.launch {
