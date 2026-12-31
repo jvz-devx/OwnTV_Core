@@ -426,12 +426,14 @@ class LiveEpgReader(
     }
 
     /** Recent (already-aired) programmes for a catch-up channel, newest first — drives the Live TV
-     *  catch-up picker. Bounded to the EPG we retain (7 days) and the channel's archive window. */
+     *  catch-up picker. Bounded to the EPG we retain (7 days) and the channel's archive window.
+     *  [withText] false leaves out the synopsis and the XMLTV details, for who only needs times and titles. */
     suspend fun catchupProgrammes(
         ch: ChannelEntity,
         cust: SectionCustomizations,
         globalShiftMinutes: Int,
         liveSourceIds: List<Long>,
+        withText: Boolean = true,
     ): List<EpgProgrammeEntity> = withContext(Dispatchers.IO) {
         if (!ch.catchup) return@withContext emptyList()
         val epgKey = (cust.epgMatchResolver.epgIdFor(ch) ?: ch.epgChannelId)
@@ -443,7 +445,10 @@ class LiveEpgReader(
         // archive URL built from the picked programme asks for the time it really aired.
         val shift = EpgShift.minutesFor(cust, ch, globalShiftMinutes)
         val at = EpgShift.toStored(now, shift)
-        epgSourceStore.priority().resolve(epgDao.programmesForChannel(epgKey, at - windowMs, at + 60 * 60 * 1000))
+        val from = at - windowMs
+        val to = at + 60 * 60 * 1000
+        val rows = if (withText) epgDao.programmesForChannel(epgKey, from, to) else epgDao.programmeSummariesForChannel(epgKey, from, to)
+        epgSourceStore.priority().resolve(rows)
             .filter { it.startMs <= at }           // already started → catch-up applies
             .sortedByDescending { it.startMs }      // most recent first
             .take(80)

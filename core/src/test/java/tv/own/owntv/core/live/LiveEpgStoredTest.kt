@@ -89,6 +89,17 @@ class LiveEpgStoredTest {
         assertSame("but the other way round it is", whole, reader.nowNext(channel, cust, 0, withPast = false))
     }
 
+    @Test
+    fun `the programmes to rewind to come with or without their text`() = runBlocking<Unit> {
+        insertGuide()
+        val archived = channel.copy(catchup = true, catchupDays = 7)
+        val whole = reader.catchupProgrammes(archived, cust, 0, listOf(1))
+        assertEquals(listOf("Now", "Before", "Old"), whole.map { it.title })
+        assertEquals("About Now", whole.first().description)
+        val short = reader.catchupProgrammes(archived, cust, 0, listOf(1), withText = false)
+        assertEquals(whole.map { it.copy(description = null) }, short)
+    }
+
     private suspend fun insertSource() =
         db.sourceDao().insert(SourceEntity(id = 1, name = "P", type = SourceType.XTREAM, url = "http://h", username = "u", password = "p", createdAt = 1))
 
