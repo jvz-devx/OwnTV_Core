@@ -7,14 +7,15 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import tv.own.owntv.core.player.BoxMemory
 
 class DownloadBlocksTest {
 
     @Test
     fun `only a box under two gigabytes gets fewer connections, a television only fewer waiting pieces`() {
-        assertEquals(BlockRoom.LITTLE, BlockRoom.ofLowSpec(1_000_000_000, lowRamDevice = false))
-        assertEquals(BlockRoom.LITTLE, BlockRoom.ofLowSpec(1_950_000_000, lowRamDevice = true))
-        val television = BlockRoom.ofLowSpec(1_950_000_000, lowRamDevice = false)
+        assertEquals(BlockRoom.LITTLE, BlockRoom.ofLowSpec(BoxMemory.of(1_000_000_000, lowRamDevice = false)))
+        assertEquals(BlockRoom.LITTLE, BlockRoom.ofLowSpec(BoxMemory.of(1_950_000_000, lowRamDevice = true)))
+        val television = BlockRoom.ofLowSpec(BoxMemory.of(1_950_000_000, lowRamDevice = false))
         assertEquals(BlockRoom.LESS, television)
         assertEquals(8, television.connections)
         assertEquals("40 MB", 10, television.blocks(8))

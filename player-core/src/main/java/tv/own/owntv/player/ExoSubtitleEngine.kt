@@ -811,12 +811,12 @@ class ExoSubtitleEngine(
     }
 
     /**
-     * Byte cap to match the duration target. 24 MB (16 MB low-RAM) covers the 30 s base tier; higher RAM
+     * Byte cap to match the duration target. 24 MB (16 MB below 3 GB, 10 or 12 on a weak box) covers the 30 s base tier; higher RAM
      * tiers ask for proportionally more, bounded at 3x so a 4K file can never pin an unreasonable slice of
      * the app heap. Mirrors the live engine's cap, which exists for the same reason.
      */
     private fun targetBufferBytes(maxBufferMs: Int): Int {
-        val base = (if (budget.lowSpec) LOW_RAM_TARGET_BYTES else TARGET_BUFFER_BYTES).toLong()
+        val base = (if (budget.lowSpec) budget.liveBytes else TARGET_BUFFER_BYTES).toLong()
         val scaled = base * maxBufferMs / BASE_BUFFER_MS
         return scaled.coerceIn(base, base * 3).toInt()
     }
@@ -1356,7 +1356,6 @@ class ExoSubtitleEngine(
         const val TAG = "ExoSubtitleEngine"
         /** Byte caps for [targetBufferBytes]; [BASE_BUFFER_MS] is the lowest RAM tier's duration target. */
         const val TARGET_BUFFER_BYTES = 24 * 1024 * 1024
-        const val LOW_RAM_TARGET_BYTES = 16 * 1024 * 1024
         const val BASE_BUFFER_MS = 30_000
         /** TS packets searched for a timestamp in a film. */
         const val TS_TIMESTAMP_SEARCH_PACKETS = 1_500

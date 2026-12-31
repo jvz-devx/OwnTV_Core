@@ -1,7 +1,7 @@
 package tv.own.owntv.core.download
 
-import android.app.ActivityManager
 import android.content.Context
+import tv.own.owntv.core.player.BoxMemory
 import tv.own.owntv.core.player.PlayerBudget
 
 /**
@@ -24,18 +24,10 @@ internal enum class BlockRoom(val connections: Int) {
         /** Pieces that may wait in memory beyond one per connection, for a slow one ahead of them. */
         private const val WAITING = 2
 
-        /** Boxes of 1 and 1.5 GB. One of 2 GB reports about 1.9. */
-        private const val LITTLE_BELOW_BYTES = 1_850_000_000L
+        fun of(context: Context): BlockRoom =
+            if (PlayerBudget.of(context).lowSpec) ofLowSpec(BoxMemory.of(context)) else PLENTY
 
-        fun of(context: Context): BlockRoom {
-            if (!PlayerBudget.of(context).lowSpec) return PLENTY
-            val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-            val memory = ActivityManager.MemoryInfo().also(manager::getMemoryInfo)
-            return ofLowSpec(memory.totalMem, manager.isLowRamDevice)
-        }
-
-        fun ofLowSpec(totalBytes: Long, lowRamDevice: Boolean): BlockRoom =
-            if (lowRamDevice || totalBytes < LITTLE_BELOW_BYTES) LITTLE else LESS
+        fun ofLowSpec(box: BoxMemory): BlockRoom = if (box.isWeak) LITTLE else LESS
     }
 }
 

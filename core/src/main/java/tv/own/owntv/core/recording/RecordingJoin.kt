@@ -39,7 +39,7 @@ internal class RecordingJoin(
 
     /** The recordings that left something in [folder]. */
     fun idsIn(folder: File): Set<Long> =
-        folder.listFiles().orEmpty().mapNotNull { NAME.matchEntire(it.name)?.groupValues?.get(1)?.toLongOrNull() }.toSet()
+        folder.listFiles().orEmpty().mapNotNull { NAME.matchEntire(it.name)?.groupValues?.get(1)?.toLongOrNull() }.toSortedSet()
 
     private fun filesIn(folder: File, id: Long): List<File> =
         folder.listFiles().orEmpty().filter { NAME.matchEntire(it.name)?.groupValues?.get(1) == id.toString() }
