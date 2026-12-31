@@ -8,6 +8,7 @@ import android.util.Log
 import androidx.core.graphics.createBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import tv.own.owntv.core.util.sampledTo
 import java.io.File
 import java.io.InputStream
 
@@ -35,12 +36,21 @@ class ProfileAvatarStore(private val context: Context) {
      * Copy [source] in as [profileId]'s picture and return its absolute path, or null if the bytes
      * were not a readable image. Any previous picture for that profile is replaced.
      */
-    suspend fun save(profileId: Long, source: File): String? =
-        source.inputStream().use { save(profileId, it) }
+    suspend fun save(profileId: Long, source: File): String? = save(profileId) {
+        val options = sampledTo(SIZE_PX) { BitmapFactory.decodeFile(source.path, it) }
+        BitmapFactory.decodeFile(source.path, options)
+    }
 
     /** As [save], for bytes that never were a file — a photo handed over by the phone, say. */
-    suspend fun save(profileId: Long, source: InputStream): String? = withContext(Dispatchers.IO) {
-        val decoded = runCatching { BitmapFactory.decodeStream(source) }.getOrNull()
+    suspend fun save(profileId: Long, source: InputStream): String? = save(profileId) {
+        // Read twice, once for its size alone; the file itself is a few MB, the picture whole could be fifty.
+        val bytes = source.readBytes()
+        val options = sampledTo(SIZE_PX) { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, it) }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+    }
+
+    private suspend fun save(profileId: Long, decode: () -> Bitmap?): String? = withContext(Dispatchers.IO) {
+        val decoded = runCatching(decode).getOrNull()
             ?: run {
                 Log.w(TAG, "profile $profileId: the chosen file is not a readable image")
                 return@withContext null
