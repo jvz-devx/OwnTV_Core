@@ -26,6 +26,7 @@ import tv.own.owntv.core.model.SourceType
 import tv.own.owntv.core.network.HttpClient
 import tv.own.owntv.core.parser.M3uParser
 import tv.own.owntv.core.parser.XtreamClient
+import tv.own.owntv.core.player.BoxMemory
 import tv.own.owntv.core.repository.EPG_CACHE_SUFFIX
 import tv.own.owntv.core.repository.EpgRepository
 import tv.own.owntv.core.settings.SettingsRepository
@@ -113,13 +114,23 @@ class ImportResultTest {
     }
 
     @Test
-    fun `playlists are stored as before`() = runBlocking<Unit> {
+    fun `playlists are stored as before`() = assertEquals(PLAYLISTS.trim(), importPlaylists(ImportBudget()))
+
+    @Test
+    fun `playlists are stored as before in the small portions of a weak box`() {
+        val normal = importPlaylists(ImportBudget(), categoryIds = false)
+        db.close()
+        setUp()
+        assertEquals(normal, importPlaylists(ImportBudget.of(BoxMemory.TINY), categoryIds = false))
+    }
+
+    private fun importPlaylists(budget: ImportBudget, categoryIds: Boolean = true): String = runBlocking {
         val stored = ArrayList<String>()
         for ((id, vodOnly) in listOf(1L to false, 2L to true)) {
             val source = SourceEntity(id = id, name = "Playlist", type = SourceType.M3U, url = "", epgUrl = "http://example.invalid")
             db.sourceDao().insert(source)
             val syncer = M3uSyncer(
-                context, db.sourceDao(), db.categoryDao(), db.channelDao(), db.movieDao(), db.seriesDao(), M3uParser(), HttpClient(OkHttpClient()), BulkInsertHelper(db), support(),
+                context, db.sourceDao(), db.categoryDao(), db.channelDao(), db.movieDao(), db.seriesDao(), M3uParser(), HttpClient(OkHttpClient()), BulkInsertHelper(db), support(), budget,
             )
             suspend fun sync(edition: Int, vod: Boolean = vodOnly) = syncer.sync(
                 source.copy(
@@ -130,7 +141,7 @@ class ImportResultTest {
                 SyncStatsCollector(id),
             )
             sync(0)
-            stored += "first ${ImportFixtures.catalogDigest(db)}"
+            stored += "first ${ImportFixtures.catalogDigest(db, categoryIds)}"
             // Rows as an old version stored them: the name cut at its last comma.
             for (table in listOf("channels", "movies")) {
                 ImportFixtures.exec(
@@ -140,17 +151,23 @@ class ImportResultTest {
                 )
             }
             sync(1)
-            stored += "again ${ImportFixtures.catalogDigest(db)}"
+            stored += "again ${ImportFixtures.catalogDigest(db, categoryIds)}"
             sync(1)
-            stored += "unchanged ${ImportFixtures.catalogDigest(db)}"
+            stored += "unchanged ${ImportFixtures.catalogDigest(db, categoryIds)}"
             sync(0, vod = !vodOnly)
-            stored += "another list ${ImportFixtures.catalogDigest(db)}"
+            stored += "another list ${ImportFixtures.catalogDigest(db, categoryIds)}"
         }
-        assertEquals(PLAYLISTS.trim(), stored.joinToString("\n"))
+        stored.joinToString("\n")
     }
 
     @Test
-    fun `an Xtream catalogue is stored as before`() = runBlocking<Unit> {
+    fun `an Xtream catalogue is stored as before`() = assertEquals(XTREAM.trim(), importPanel(ImportBudget()))
+
+    @Test
+    fun `an Xtream catalogue is stored as before in the small portions of a weak box`() =
+        assertEquals(XTREAM.trim(), importPanel(ImportBudget.of(BoxMemory.TINY)))
+
+    private fun importPanel(budget: ImportBudget): String = runBlocking {
         val stored = ArrayList<String>()
         var edition = 0
         val answers = HashMap<String, File>()
@@ -162,7 +179,7 @@ class ImportResultTest {
         }
         val source = SourceEntity(id = 1, name = "Panel", type = SourceType.XTREAM, url = "http://panel.invalid", username = "u", password = "p")
         db.sourceDao().insert(source)
-        val syncer = XtreamSyncer(XtreamClient(HttpClient(client)), BulkInsertHelper(db), support())
+        val syncer = XtreamSyncer(XtreamClient(HttpClient(client)), BulkInsertHelper(db), support(), budget)
         for (pass in 0..2) {
             edition = minOf(pass, 1)
             // One kind at a time: side by side, the row ids depend on which answer comes first.
@@ -173,7 +190,7 @@ class ImportResultTest {
             }
             stored += ImportFixtures.catalogDigest(db)
         }
-        assertEquals(XTREAM.trim(), stored.joinToString("\n"))
+        stored.joinToString("\n")
     }
 
     private companion object {

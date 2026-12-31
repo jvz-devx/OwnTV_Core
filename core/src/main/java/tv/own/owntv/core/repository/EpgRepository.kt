@@ -41,6 +41,7 @@ import tv.own.owntv.core.model.SourceType
 import tv.own.owntv.core.network.HttpClient
 import tv.own.owntv.core.parser.XmltvParser
 import tv.own.owntv.core.parser.XtreamClient
+import tv.own.owntv.core.sync.ImportBudget
 
 /**
  * Fetches and stores the bulk XMLTV guide for a source (Xtream `xmltv.php`, or a M3U playlist's
@@ -366,7 +367,8 @@ class EpgRepository(
         val needed = neededEpgIds()
         Log.d("EpgRepository", "EPG channel filter sourceId=$storeId ids=${needed?.size ?: 0} active=${needed != null}")
         val variants = needed?.let(GuideIdVariants::byBase).orEmpty()
-        val chunkSize = if (freshSource) BulkInsertHelper.CHUNK_FRESH else BulkInsertHelper.CHUNK
+        val budget = ImportBudget.of(context)
+        val chunkSize = if (freshSource) budget.freshChunk else budget.chunk
         // Every id the feed lists, and the channels not written yet. A public feed lists tens of thousands.
         val channels = HashSet<String>()
         val channelBuffer = ArrayList<EpgChannelEntity>()

@@ -52,6 +52,7 @@ internal class M3uSyncer(
     private val http: HttpClient,
     private val bulkInsertHelper: BulkInsertHelper,
     private val support: SyncSupport,
+    private val budget: ImportBudget = ImportBudget.of(context),
 ) {
     // Channels and movies use the shared adapters: sortOrder no longer needs folding into the
     // M3U hash, because upsertStable now compares the stored sortOrder separately, so a reordered
@@ -65,7 +66,8 @@ internal class M3uSyncer(
         val elapsedStart = SystemClock.elapsedRealtime()
         val ctx = currentCoroutineContext()
         val freshSource = s.lastSyncAt == null
-        val chunkSize = if (freshSource) BulkInsertHelper.CHUNK_FRESH else BulkInsertHelper.CHUNK
+        // A re-sync has one size on every box: [rescueTruncatedKeys] judges the names of one chunk together.
+        val chunkSize = if (freshSource) budget.freshChunk else BulkInsertHelper.CHUNK
         val reportBytes = SyncSupport.IgnoreByteProgress
         // A locally-picked playlist file (in-app StorageBrowser gives an absolute path; also tolerate
         // file://content:// URIs) is read straight from the device; a normal URL is downloaded. Same parser.
