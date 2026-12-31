@@ -18,7 +18,12 @@ import java.io.RandomAccessFile
  *
  * Rows have no id and no content hash here, and come back without.
  */
-internal class ProgrammeStash(private val dir: File, private val limit: Int = LIMIT) : Closeable {
+internal class ProgrammeStash(
+    private val dir: File,
+    private val limit: Int = LIMIT,
+    private val freeSpace: () -> Long = dir::getUsableSpace,
+    private val openFile: (File) -> RandomAccessFile = { RandomAccessFile(it, "rw") },
+) : Closeable {
     private class Waiting {
         val rows = ArrayList<EpgProgrammeEntity>()
         /** Its stretches of the file: start, length in bytes and number of rows, three numbers each. */
@@ -42,6 +47,8 @@ internal class ProgrammeStash(private val dir: File, private val limit: Int = LI
     private fun moveToFile() {
         val stretches = HashMap<Waiting, LongArray>()
         try {
+            // The database takes about as much again when these rows are stored, mostly on the same storage.
+            if (freeSpace() < RESERVE + end) throw IOException("Little storage left")
             val target = file ?: open().also { file = it }
             target.seek(end)
             val out = DataOutputStream(
@@ -63,6 +70,8 @@ internal class ProgrammeStash(private val dir: File, private val limit: Int = LI
         } catch (e: IOException) {
             Log.w("ProgrammeStash", "Guide rows stay in memory: ${e.message}")
             noFile = true
+            // What did get written is of no use, and the database needs the room.
+            runCatching { file?.setLength(end) }
             return
         }
         for ((waiting, stretch) in stretches) {
@@ -76,7 +85,7 @@ internal class ProgrammeStash(private val dir: File, private val limit: Int = LI
     /** Deleted as soon as it is open: it lives on until it is closed, also when the app is killed. */
     private fun open(): RandomAccessFile {
         val path = File.createTempFile("guide", null, dir)
-        return RandomAccessFile(path, "rw").also { path.delete() }
+        return try { openFile(path) } finally { path.delete() }
     }
 
     /** The rows of [channel] in the order they were added. */
@@ -154,6 +163,8 @@ internal class ProgrammeStash(private val dir: File, private val limit: Int = LI
     private companion object {
         /** Two weeks of guide for some fifty channels: one match or a handful never touches the file. */
         const val LIMIT = 20_000
+        /** Storage left to the database and the rest of the box. */
+        const val RESERVE = 200L * 1024 * 1024
         const val PIECE = 0xFFFF / 3
         const val BUFFER = 1 shl 16
     }

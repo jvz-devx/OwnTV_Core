@@ -4158,6 +4158,7 @@
 1	technical	core/src/main/java/tv/own/owntv/core/repository/EpisodeMerge.kt	s${seasonNumber}e$episodeNumber
 1	empty	core/src/main/java/tv/own/owntv/core/repository/ProgrammeStash.kt	\0
 1	log	core/src/main/java/tv/own/owntv/core/repository/ProgrammeStash.kt	Guide rows stay in memory: ${e.message}
+1	technical	core/src/main/java/tv/own/owntv/core/repository/ProgrammeStash.kt	Little storage left
 1	log	core/src/main/java/tv/own/owntv/core/repository/ProgrammeStash.kt	ProgrammeStash
 1	file-path	core/src/main/java/tv/own/owntv/core/repository/ProgrammeStash.kt	guide
 1	technical	core/src/main/java/tv/own/owntv/core/repository/ProgrammeStash.kt	rw

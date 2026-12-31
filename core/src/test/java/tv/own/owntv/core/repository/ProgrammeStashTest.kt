@@ -10,6 +10,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import tv.own.owntv.core.database.entity.EpgProgrammeEntity
 import java.io.File
+import java.io.IOException
+import java.io.RandomAccessFile
 import java.util.Random
 
 @RunWith(RobolectricTestRunner::class)
@@ -40,7 +42,9 @@ class ProgrammeStashTest {
         }
     }
 
-    private fun assertKept(rows: List<EpgProgrammeEntity>, dir: File, limit: Int) = ProgrammeStash(dir, limit).use { stash ->
+    private fun assertKept(rows: List<EpgProgrammeEntity>, dir: File, limit: Int) = assertKept(rows, ProgrammeStash(dir, limit, { Long.MAX_VALUE }))
+
+    private fun assertKept(rows: List<EpgProgrammeEntity>, stash: ProgrammeStash) = stash.use {
         rows.forEach(stash::add)
         // The channels come in the order of the plain map this replaced: it decides the ids of the rows.
         val plain = HashMap<String, MutableList<EpgProgrammeEntity>>()
@@ -57,4 +61,47 @@ class ProgrammeStashTest {
 
     @Test
     fun `without room for a file they stay in memory`() = assertKept(programmes(500, byTime = true), File(folder.root, "missing"), limit = 50)
+
+    @Test
+    fun `a write that fails halfway loses nothing and gives its room back`() {
+        val rows = programmes(2_000, byTime = true)
+        for (room in listOf(0L, 100_000L, 3_000_000L)) {
+            var length = -1L
+            var cut = -1L
+            assertKept(rows, ProgrammeStash(folder.root, limit = 100, freeSpace = { Long.MAX_VALUE }) {
+                object : RandomAccessFile(it, "rw") {
+                    override fun write(b: ByteArray, off: Int, len: Int) {
+                        val fits = minOf(len.toLong(), room - filePointer).toInt()
+                        super.write(b, off, fits)
+                        if (fits < len) throw IOException("No space left on device")
+                    }
+
+                    override fun setLength(newLength: Long) {
+                        cut = newLength
+                        super.setLength(newLength)
+                    }
+
+                    override fun close() {
+                        length = length()
+                        super.close()
+                    }
+                }
+            })
+            assertTrue("$room: the write failed", cut in 0..room)
+            assertEquals(cut, length)
+        }
+    }
+
+    @Test
+    fun `the file stops growing while the database still has room`() {
+        val rows = programmes(2_000, byTime = true)
+        var opened = 0
+        var asked = 0
+        fun stash(freeSpace: () -> Long) = ProgrammeStash(folder.root, limit = 100, freeSpace) { opened++; RandomAccessFile(it, "rw") }
+        assertKept(rows, stash { 199L * 1024 * 1024 })
+        assertEquals("nothing is written to a nearly full box", 0, opened)
+        assertKept(rows, stash { if (++asked <= 3) Long.MAX_VALUE else 0 })
+        assertEquals(1, opened)
+        assertEquals("asked before every move, and not again after the first no", 4, asked)
+    }
 }
