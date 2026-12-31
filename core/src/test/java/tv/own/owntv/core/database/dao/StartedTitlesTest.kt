@@ -85,6 +85,15 @@ class StartedTitlesTest {
     }
 
     @Test
+    fun categoriesByIdAreTheOnesReadOneByOne() = runBlocking {
+        val dao = db.categoryDao()
+        dao.insertAll(listOf(11L, 12L, 13L).map { CategoryEntity(id = it, sourceId = 1, mediaType = MediaType.MOVIE, name = "G$it", remoteId = "$it") })
+        // 99 is gone, as after a sync.
+        assertEquals(listOf(dao.getById(11), dao.getById(13)), dao.getByIds(listOf(13, 99, 11)).sortedBy { it.id })
+        assertEquals(emptyList<CategoryEntity>(), dao.getByIds(emptyList()))
+    }
+
+    @Test
     fun isThereAnything() = runBlocking {
         val channels = db.channelDao()
         db.categoryDao().insertAll(listOf(11L, 12L).map { CategoryEntity(id = it, sourceId = 1, mediaType = MediaType.LIVE, name = "G$it", remoteId = "$it") })
