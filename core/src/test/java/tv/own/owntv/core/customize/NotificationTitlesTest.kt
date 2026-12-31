@@ -15,16 +15,27 @@ class NotificationTitlesTest {
     private val second = 1_000_000_000L
 
     @Test
-    fun `the lock is asked once a minute, for each item on its own`() = runBlocking {
+    fun `a title is gone with the first report after its category was locked`() = runBlocking {
+        assertTrue(titles.mayShow(1))
+        assertTrue(titles.mayShow(2))
+        now += 2 * second
+        locked += 1
+        assertFalse(titles.mayShow(1))
+        assertTrue(titles.mayShow(2))
+    }
+
+    @Test
+    fun `the lock of a hidden title is asked once a minute, for each item on its own`() = runBlocking {
+        locked += listOf(1L, 2L)
         repeat(12) {
-            assertTrue(titles.mayShow(1))
-            assertTrue(titles.mayShow(2))
+            assertFalse(titles.mayShow(1))
+            assertFalse(titles.mayShow(2))
             now += 5 * second
         }
         assertEquals(listOf(1L, 2L), asked)
-        locked += 1
-        assertFalse("a minute later the title is gone", titles.mayShow(1))
-        assertTrue(titles.mayShow(2))
+        locked -= 1
+        assertTrue("a minute later the title is back", titles.mayShow(1))
+        assertFalse(titles.mayShow(2))
         assertEquals(listOf(1L, 2L, 1L, 2L), asked)
     }
 
