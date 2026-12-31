@@ -5,7 +5,6 @@ import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import tv.own.owntv.core.parser.EpgDetails
-import java.util.Objects
 
 /**
  * EPG channel descriptor (XMLTV `<channel>` or an Xtream epg id). Channels link to it via their
@@ -139,5 +138,19 @@ data class EpgHashProjection(
 
 // The details are part of the hash, so a feed that starts sending them (or the first sync after v47)
 // rewrites the rows instead of skipping them as unchanged.
-fun EpgProgrammeEntity.computeContentHash(): Int =
-    Objects.hash(title, description, stopMs, categories, year, rating, lengthMin, episode)
+fun EpgProgrammeEntity.computeContentHash(): Int = programmeContentHash(title, description, stopMs, details)
+
+/**
+ * `Objects.hash` of these fields written out, without its array and boxes: a guide sync asks for it once for
+ * every programme of the feed, and most of those are unchanged and need no row at all.
+ */
+fun programmeContentHash(title: String, description: String?, stopMs: Long, details: EpgDetails): Int {
+    var hash = 31 + title.hashCode()
+    hash = 31 * hash + description.hashCode()
+    hash = 31 * hash + stopMs.hashCode()
+    hash = 31 * hash + details.categories.hashCode()
+    hash = 31 * hash + (details.year ?: 0)
+    hash = 31 * hash + details.rating.hashCode()
+    hash = 31 * hash + (details.lengthMin ?: 0)
+    return 31 * hash + details.episode.hashCode()
+}
