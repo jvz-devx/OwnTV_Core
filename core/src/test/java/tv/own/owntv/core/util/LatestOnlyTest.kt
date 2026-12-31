@@ -53,7 +53,6 @@ class LatestOnlyTest {
                 latest.offer(1)
                 yield()
                 latest.offer(2)
-                latest.again()
                 yield()
                 latest.again()
                 latest.close()
