@@ -9,19 +9,24 @@ import java.lang.reflect.Proxy
 import java.net.ServerSocket
 import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import kotlin.random.Random
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import tv.own.owntv.core.database.dao.DownloadDao
@@ -109,10 +114,13 @@ class DownloadEngineRunTest {
     /** The byte counts written down while it runs. */
     private val written = CopyOnWriteArrayList<Long>()
 
+    /** Runs after the row was read and before the reader has it. */
+    @Volatile private var onRead: () -> Unit = {}
+
     private val downloads = fake<DownloadDao> { name, args ->
         when (name) {
             "pending" -> listOf(row).filter { it.status == DownloadStatus.QUEUED || it.status == DownloadStatus.RUNNING }
-            "getById" -> row
+            "getById" -> row.also { onRead() }
             "upsert" -> { row = args[0] as DownloadEntity; 1L }
             "updateProgress" -> {
                 if (args[1] == DownloadStatus.RUNNING) written += args[2] as Long
@@ -120,6 +128,10 @@ class DownloadEngineRunTest {
                     status = args[1] as DownloadStatus, downloadedBytes = args[2] as Long, totalBytes = args[3] as Long,
                     reason = args[5] as DownloadReason?, httpCode = args[6] as Int?,
                 )
+                Unit
+            }
+            "updateBytesWhileRunning" -> {
+                if (row.status == DownloadStatus.RUNNING) row = row.copy(downloadedBytes = args[1] as Long)
                 Unit
             }
             else -> error("not expected: $name")
@@ -188,6 +200,69 @@ class DownloadEngineRunTest {
         assertEquals(DownloadStatus.RUNNING, row.status)
         assertEquals(file.length(), row.downloadedBytes)
         work.cancel()
+    }
+
+    @Test
+    fun `a pause while a download stopped by the system still writes down how far it got stays a pause`() = runBlocking {
+        ranges = false
+        film = Random(8).nextBytes(20_000_000)
+        send = ::drip
+        val work = scope.launch { engine.drainQueue {} }
+        while (file.length() < 1_000_000) Thread.sleep(20)
+        val reading = CountDownLatch(1)
+        val paused = CountDownLatch(1)
+        onRead = {
+            reading.countDown()
+            paused.await(1, TimeUnit.SECONDS)
+        }
+        work.cancel()
+        assertTrue(reading.await(10, TimeUnit.SECONDS))
+        Thread.sleep(100) // the queue itself has ended by now
+        // What DownloadManager does for a pause.
+        engine.suspendTransfer(1)
+        downloads.updateProgress(1, DownloadStatus.PAUSED, file.length(), row.totalBytes, 0, null, null)
+        engine.release(1)
+        paused.countDown()
+        work.join()
+        assertEquals(DownloadStatus.PAUSED, row.status)
+    }
+
+    @Test
+    fun `a new worker waits until the one before it has let go of the file`() = runBlocking {
+        ranges = false
+        film = Random(9).nextBytes(2_000_000)
+        val goOn = CountDownLatch(1)
+        send = { from, until, out ->
+            // The first connection falls silent halfway.
+            if (asked.size == 1) {
+                out.write(film, from, 1_000_000)
+                out.flush()
+                goOn.await(5, TimeUnit.SECONDS)
+            } else {
+                out.write(film, from, until - from)
+            }
+        }
+        val work = scope.launch { engine.drainQueue {} }
+        while (file.length() < 1_000_000) Thread.sleep(20)
+        Thread.sleep(100) // now it waits for more
+        work.cancel()
+        val next = scope.launch { engine.drainQueue {} }
+        Thread.sleep(500)
+        assertEquals("connections", 1, asked.size)
+        goOn.countDown()
+        withTimeout(20_000) { next.join() }
+        assertWhole()
+    }
+
+    @Test
+    fun `a download in pieces that is stopped while it reports its progress ends`() = runBlocking {
+        film = Random(7).nextBytes(50_000_000)
+        val work = scope.launch {
+            val drain = coroutineContext.job
+            engine.drainQueue { drain.cancel() }
+        }
+        assertNotNull("still running", withTimeoutOrNull(10_000) { work.join() })
+        assertTrue("${file.length()} bytes", file.length() < film.size)
     }
 
     /** Counts the requests that are open at the same time, beyond the first one that only asks for the size. */

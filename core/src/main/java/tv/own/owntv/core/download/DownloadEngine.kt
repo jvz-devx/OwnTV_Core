@@ -10,6 +10,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -17,6 +18,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -142,6 +144,9 @@ class DownloadEngine(
         // app and not only in the notification shade.
         val report: (DownloadProgress) -> Unit = { activityTracker.progress(it); onProgress(it) }
         val seen = mutableSetOf<Long>()
+        // A worker that was replaced may still be letting go of its file. Before the queue is read, so a pause
+        // made meanwhile counts.
+        active.values.joinAll()
         while (currentCoroutineContext().isActive) {
             queueDirty = false
             val waiting = downloadDao.pending().filter { it.id !in suppressed && it.id !in seen }
@@ -175,10 +180,12 @@ class DownloadEngine(
                 }
             }
             active[next.id] = job
+            // Only once it has really ended: stopped by the system it is still busy with its file and row for a
+            // moment, and a pause or delete has to wait for that too.
+            job.invokeOnCompletion { active.remove(next.id, job) }
             try {
                 job.join()
             } finally {
-                active.remove(next.id, job)
                 // Completed, failed, paused or deleted — either way this transfer is no longer live.
                 activityTracker.finished()
             }
@@ -192,7 +199,7 @@ class DownloadEngine(
      */
     suspend fun suspendTransfer(id: Long) {
         suppressed += id
-        active.remove(id)?.cancelAndJoin()
+        active[id]?.cancelAndJoin()
     }
 
     fun release(id: Long) {
@@ -203,7 +210,7 @@ class DownloadEngine(
     private suspend fun noteStopped(id: Long) {
         val row = downloadDao.getById(id)?.takeIf { it.status == DownloadStatus.RUNNING && !isServerDownload(it.filePath) } ?: return
         val bytes = DownloadResume.bytesOnDisk(MediaTarget.of(context, row.filePath), row.downloadedBytes)
-        downloadDao.updateProgress(id, DownloadStatus.RUNNING, bytes, row.totalBytes, System.currentTimeMillis(), null, null)
+        downloadDao.updateBytesWhileRunning(id, bytes, System.currentTimeMillis())
     }
 
     /** The playlist [d] downloads from; null when its catalogue item was pruned by a re-sync. */
@@ -551,6 +558,8 @@ class DownloadEngine(
         try {
             target.openOutput(append = existing > 0).use { out ->
                 while (written < total) {
+                    // Also with blocks waiting: a stop does not first write all of them.
+                    ensureActive()
                     // Write every block that is next in line.
                     val block = blocks.next(written)
                     if (block != null) {
@@ -584,7 +593,11 @@ class DownloadEngine(
                         lastRampAt = now
                         if (ramp.shouldAdd(workers.size, cap, speed)) wanted = workers.size + 1
                     }
-                    while (workers.count { it.isActive && !it.isCancelled } < wanted && blocks.moreToFetch) startWorker()
+                    while (workers.count { it.isActive && !it.isCancelled } < wanted && blocks.moreToFetch) {
+                        // Once stopped, a new worker is cancelled from the start and this would never have enough.
+                        ensureActive()
+                        startWorker()
+                    }
                 }
             }
         } finally {

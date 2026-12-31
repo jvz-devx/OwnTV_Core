@@ -57,4 +57,8 @@ interface DownloadDao {
         id: Long, status: DownloadStatus, downloaded: Long, total: Long, timestamp: Long,
         reason: DownloadReason?, httpCode: Int?,
     )
+
+    /** How far a download got that was stopped. Nothing when its row says something else than running by now. */
+    @Query("UPDATE downloads SET downloadedBytes = :downloaded, updatedAt = :timestamp WHERE id = :id AND status = 'RUNNING'")
+    suspend fun updateBytesWhileRunning(id: Long, downloaded: Long, timestamp: Long)
 }
