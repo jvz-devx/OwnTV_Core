@@ -6,7 +6,6 @@ import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.ArrayDeque
 import java.util.Locale
-import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import tv.own.owntv.core.CoreBuildInfo
 import tv.own.owntv.core.player.PlayerBudget
@@ -45,7 +44,7 @@ object LiveDiagnosticsLog {
     private val timeFmt = DateTimeFormatter.ofPattern("MM-dd HH:mm:ss.SSS", Locale.US)
     // File I/O used to run on whichever thread logged the line — often the main thread. One thread, so
     // lines still land in the order they were logged.
-    private val writer = Executors.newSingleThreadScheduledExecutor { Thread(it, "owntv-diag-log").apply { isDaemon = true } }
+    private val writer = oneTimer("owntv-diag-log")
     @Volatile private var logFile: File? = null
 
     // Writer thread only. Opening, sizing and closing the file for every line cost a stat, an open and a
