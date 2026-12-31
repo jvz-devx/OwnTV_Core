@@ -331,6 +331,9 @@ class CustomizationStore(private val context: Context, private val locks: Catego
     /** Whether [profileId] has a category lock that can seal anything: a locked category and the PIN. */
     fun observeHasLocks(profileId: Long): Flow<Boolean> = locks.hasLocks(profileId) { observe(profileId, it) }
 
+    /** What [sealsItem] goes by with `anySession`: the locked categories of each section, none without the PIN. */
+    fun observeLockedCategories(profileId: Long): Flow<List<Set<String>>> = locks.lockedCategories(profileId) { observe(profileId, it) }
+
     /** True when [categoryId]'s category is locked and, unless [anySession], not opened this session. */
     suspend fun sealsCategory(profileId: Long, categoryId: Long?, anySession: Boolean = false): Boolean =
         sealsItem(profileId, ItemCategory.Found(categoryId), anySession)

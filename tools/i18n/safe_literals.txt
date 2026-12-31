@@ -703,6 +703,7 @@
 1	log	core/src/main/java/tv/own/owntv/core/customize/LockedNotificationTitles.kt	LockedNotificationTitles
 1	log	core/src/main/java/tv/own/owntv/core/customize/LockedNotificationTitles.kt	download $id
 1	log	core/src/main/java/tv/own/owntv/core/customize/LockedNotificationTitles.kt	recording $id
+1	log	core/src/main/java/tv/own/owntv/core/customize/LockedNotificationTitles.kt	the category locks cannot be watched
 1	technical	core/src/main/java/tv/own/owntv/core/customize/RenameRules.kt	c$pattern
 1	technical	core/src/main/java/tv/own/owntv/core/customize/RenameRules.kt	i$pattern
 2	room-schema	core/src/main/java/tv/own/owntv/core/database/BulkInsertHelper.kt	\0

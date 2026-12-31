@@ -70,14 +70,18 @@ class CategoryLockView(
         raw(type).lockedCategories.any { key -> anySession || !session.isUnlocked(profileId, type, key) }
     }
 
-    /** Whether a lock can seal anything on [profileId]: it has the PIN and a locked category in some section. */
-    fun hasLocks(profileId: Long, raw: (MediaType) -> Flow<SectionCustomizations>): Flow<Boolean> =
+    /** The locked categories of each section, opened this session or not; none at all without the PIN. */
+    fun lockedCategories(profileId: Long, raw: (MediaType) -> Flow<SectionCustomizations>): Flow<List<Set<String>>> =
         hasPin(profileId).distinctUntilChanged()
             .flatMapLatest { pin ->
-                if (!pin) flowOf(false)
-                else combine(LOCKABLE_SECTIONS.map { type -> raw(type).map { it.lockedCategories.isNotEmpty() } }) { it.any { locked -> locked } }
+                if (!pin) flowOf(emptyList())
+                else combine(LOCKABLE_SECTIONS.map { type -> raw(type).map { it.lockedCategories } }) { it.toList() }
             }
             .distinctUntilChanged()
+
+    /** Whether a lock can seal anything on [profileId]: it has the PIN and a locked category in some section. */
+    fun hasLocks(profileId: Long, raw: (MediaType) -> Flow<SectionCustomizations>): Flow<Boolean> =
+        lockedCategories(profileId, raw).map { sections -> sections.any { it.isNotEmpty() } }.distinctUntilChanged()
 
     private fun hasPin(profileId: Long): Flow<Boolean> = settings.customizePin(profileId).map { it != null }
 

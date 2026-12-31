@@ -9,6 +9,9 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.launch
 import tv.own.owntv.core.customize.LockedNotificationTitles
 import tv.own.owntv.core.customize.NotificationTitles
 import tv.own.owntv.core.i18n.LocaleStore
@@ -41,7 +44,9 @@ class RecordingWorker(
         // One update at a time, only the newest waiting: the lock check can be slow, and an older one finishing
         // last would put a stale title or progress back in the shade.
         val titles = NotificationTitles { lockedTitles.hidesRecording(it) }
+        val shown = MutableStateFlow<Long?>(null)
         val notification = LatestOnly<RecordingProgress>(this) { progress ->
+            shown.value = progress.id
             val showTitle = titles.mayShow(progress.id)
             titles.postIfNew(listOf(progress.title.takeIf { showTitle }, localeStore.currentTag.value)) {
                 setForegroundAsync(
@@ -49,6 +54,8 @@ class RecordingWorker(
                 )
             }
         }
+        // While the provider is silent no report comes, and the title of a category locked meanwhile has to go.
+        val locks = launch { lockedTitles.recordingLocks(shown.filterNotNull()).collect { notification.again() } }
         var lastTick = 0L
         val wifi = holdWifi()
         try {
@@ -62,6 +69,7 @@ class RecordingWorker(
         } finally {
             runCatching { wifi?.release() }
         }
+        locks.cancel()
         notification.close()
         Result.success()
     }

@@ -44,6 +44,26 @@ class LatestOnlyTest {
     }
 
     @Test
+    fun theNewestIsHandedOnOnceMoreWhenAsked() {
+        val consumed = mutableListOf<Int>()
+        runBlocking {
+            withTimeout(TIMEOUT_MS) {
+                val latest = LatestOnly<Int>(this) { consumed += it }
+                latest.again() // nothing yet
+                latest.offer(1)
+                yield()
+                latest.offer(2)
+                latest.again()
+                yield()
+                latest.again()
+                latest.close()
+                latest.again()
+            }
+        }
+        assertEquals(listOf(1, 2, 2), consumed)
+    }
+
+    @Test
     fun closingEndsTheConsumerSoItsScopeCanFinish() {
         val consumed = mutableListOf<Int>()
         runBlocking {

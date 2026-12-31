@@ -2,6 +2,12 @@ package tv.own.owntv.core.customize
 
 import android.util.Log
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.mapNotNull
 import tv.own.owntv.core.database.dao.ChannelDao
 import tv.own.owntv.core.database.dao.DownloadDao
 import tv.own.owntv.core.database.dao.MovieDao
@@ -42,6 +48,22 @@ class LockedNotificationTitles(
         val row = recordingDao.getById(id) ?: return@hides null
         row.profileId to (channelDao.getById(row.channelId)?.let { ItemCategory.Found(it.categoryId) } ?: ItemCategory.Unresolved)
     }
+
+    /**
+     * A value now and each time a lock, or the PIN, changes for the profile of the download in [ids]: time to ask
+     * [hidesDownload] again. Its next progress can be minutes away, or never come, while the provider is silent.
+     */
+    fun downloadLocks(ids: Flow<Long>): Flow<Any> = locksOf(ids) { downloadDao.getById(it)?.profileId }
+
+    /** The same for the recording in [ids] and [hidesRecording]. */
+    fun recordingLocks(ids: Flow<Long>): Flow<Any> = locksOf(ids) { recordingDao.getById(it)?.profileId }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun locksOf(ids: Flow<Long>, profileOf: suspend (Long) -> Long?): Flow<Any> =
+        ids.distinctUntilChanged().mapNotNull { profileOf(it) }.distinctUntilChanged()
+            .flatMapLatest { customize.observeLockedCategories(it) }
+            // Every report still asks for itself; the transfer must not end over this.
+            .catch { Log.w(TAG, "the category locks cannot be watched", it) }
 
     /** [lookup] gives the row's profile and its item's category, or null when the row is gone. */
     private suspend fun hides(what: String, anySession: Boolean, lookup: suspend () -> Pair<Long, ItemCategory>?): Boolean = try {
