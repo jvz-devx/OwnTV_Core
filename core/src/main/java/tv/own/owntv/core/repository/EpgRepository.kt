@@ -949,7 +949,11 @@ class EpgRepository(
         }
         Log.i("EpgRepository", "guide gap fill sourceId=$sourceId channelsWithoutProgrammes=${missing.size}")
         val filled = runCatching { storeProgrammesForIdsFromCache(missing) }
-            .onFailure { Log.w("EpgRepository", "guide gap fill failed sourceId=$sourceId", it) }
+            .onFailure {
+                // Stopped is not the same as nothing found: the next run has to try again.
+                if (it is CancellationException) throw it
+                Log.w("EpgRepository", "guide gap fill failed sourceId=$sourceId", it)
+            }
             .getOrDefault(false)
         // A false return means no fresh cache, or the cache genuinely carries nothing for these ids
         // (they may simply not be in this feed) — either way there is nothing more to do offline.
