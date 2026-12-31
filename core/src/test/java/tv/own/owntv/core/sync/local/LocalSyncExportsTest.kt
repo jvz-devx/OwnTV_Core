@@ -3,8 +3,10 @@ package tv.own.owntv.core.sync.local
 import android.content.Context
 import android.content.ContextWrapper
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -22,6 +24,7 @@ import org.robolectric.annotation.Config
 import tv.own.owntv.core.backup.BackupManager
 import tv.own.owntv.core.backup.UserDataResolver
 import tv.own.owntv.core.companion.CompanionController
+import tv.own.owntv.core.companion.CompanionServerState
 import tv.own.owntv.core.customize.CategoryLockView
 import tv.own.owntv.core.customize.CategoryUnlockSession
 import tv.own.owntv.core.customize.CustomizationStore
@@ -91,6 +94,23 @@ class LocalSyncExportsTest {
         withTimeout(10_000) { while (outgoing.list().isNullOrEmpty()) delay(1) }
         start.cancelAndJoin()
         assertEquals(emptyList<String>(), outgoing.list().orEmpty().toList())
+    }
+
+    /** The screen is left while the setup is being made. Not cancelled: that alone cannot stop what is about to be served. */
+    @Test
+    fun `a stop while the setup is still being made is not undone by it`() = runBlocking {
+        val outgoing = File(context.cacheDir, "local-sync/outgoing")
+        val port = ServerSocket(0).use { it.localPort }
+        val start = async(Dispatchers.IO) { sync.startHosting(port) }
+        withTimeout(10_000) { while (outgoing.list().isNullOrEmpty()) delay(1) }
+        sync.stopHosting()
+        assertTrue(start.await().isSuccess)
+        assertEquals(CompanionServerState.Idle, sync.hostState.first())
+        repeat(100) { if (containers().isNotEmpty()) delay(50) }
+        assertEquals(emptyList<File>(), containers())
+
+        sync.startHosting(port).getOrThrow()
+        assertTrue("the next one is served", sync.hostState.first() is CompanionServerState.Listening)
     }
 
     private fun manager(): LocalSyncManager {

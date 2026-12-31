@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -140,6 +141,9 @@ class LocalSyncManager(
     /** The folder of the container that is being served, deleted with the session. */
     @Volatile private var served: File? = null
 
+    /** How often [stopHosting] was called: a start that began before the last one must not serve any more. */
+    @Volatile private var stops = 0
+
     /** This device's lasting identity, read once and kept — [PairedDeviceStore.selfId] mints it. */
     @Volatile private var selfId: String? = null
 
@@ -174,7 +178,10 @@ class LocalSyncManager(
     suspend fun startHosting(
         port: Int = CompanionLink.DEFAULT_PORT,
         sections: Set<BackupManager.Section> = BackupManager.Section.entries.toSet(),
-    ): Result<Unit> = withContext(Dispatchers.IO) {
+    ): Result<Unit> = host(port, sections, stopsBefore = stops)
+
+    /** Also a success when [stopHosting] came first: then it was on for no time at all. */
+    private suspend fun host(port: Int, sections: Set<BackupManager.Section>, stopsBefore: Int): Result<Unit> = withContext(Dispatchers.IO) {
         val folder = outgoingFolder()
         try {
             // Sealed, always. See [sessionPassword] for why this is not the user's problem to solve — and
@@ -186,8 +193,9 @@ class LocalSyncManager(
                 .getOrElse { folder.deleteRecursively(); return@withContext Result.failure(it) }
             // Read once, here, rather than per request: the server asks for these while answering, and a
             // device unpaired mid-session simply stops working on the next session, which is soon enough.
-            acceptedSecrets = paired.current().associate { it.secret to it.id }
-            startServing(port, File(exported), password)
+            val secrets = paired.current().associate { it.secret to it.id }
+            ensureActive()
+            startServing(port, File(exported), password, secrets, stopsBefore)?.deleteRecursively()
             Result.success(Unit)
         } catch (t: Throwable) {
             // Left while it was being made: nothing else knows this folder yet.
@@ -196,8 +204,14 @@ class LocalSyncManager(
         }
     }
 
+    /**
+     * One at a time with [stopHosting], so what is served is either stopped or never starts. Returns the folder
+     * nobody needs any more: the one served before, or that of [file] when hosting was stopped meanwhile.
+     */
     @Synchronized
-    private fun startServing(port: Int, file: File, password: String) {
+    private fun startServing(port: Int, file: File, password: String, secrets: Map<String, String>, stopsBefore: Int): File? {
+        if (stops != stopsBefore) return file.parentFile
+        acceptedSecrets = secrets
         // The key becomes answerable in the same breath as the file it opens. An export that failed
         // above never reaches here, so a listener left over from an earlier session keeps advertising
         // the key to the container it is still serving rather than one that does not exist yet.
@@ -219,16 +233,17 @@ class LocalSyncManager(
             secrets = { acceptedSecrets },
             onAutoSyncAsk = ::askForAutoSync,
         )
-        // Only now, so that a stop at this same moment never takes the file from under a server that starts.
         val before = served
         served = file.parentFile
-        before?.deleteRecursively()
         discovery.advertise(deviceName, port, selfId.orEmpty())
         // With "Keep auto-sync listening" off, Sync mode is when the automatic-sync listener runs.
         autoServer.syncMode.value = true
+        return before
     }
 
+    @Synchronized
     fun stopHosting() {
+        stops++
         discovery.stopAdvertising()
         companion.stop()
         autoServer.syncMode.value = false
