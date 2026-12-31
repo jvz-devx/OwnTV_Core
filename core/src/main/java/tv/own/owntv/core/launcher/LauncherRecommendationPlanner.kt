@@ -106,9 +106,8 @@ class LauncherRecommendationPlanner(
         categoryVisible: suspend (Long?) -> Boolean,
     ): List<LauncherContinuationItem> = coroutineScope {
         val out = ArrayList<LauncherContinuationItem>(CONTINUATION_MAX_ITEMS)
-        val started = seriesDao.latestEpisodes(profileId).filter { (_, progress) ->
-            progress.updatedAt > since && (isCompleted(progress) || eligibleForWatchNext(progress.positionMs, progress.durationMs))
-        }
+        val started = seriesDao.latestEpisodes(profileId, since)
+            .filter { (_, progress) -> isCompleted(progress) || eligibleForWatchNext(progress.positionMs, progress.durationMs) }
         for (batch in started.chunked(CONTINUATION_BATCH)) {
             val shows = seriesDao.getSeriesByIds(batch.map { it.episode.seriesId }).associateBy { it.id }
             val visible = batch.filter { shows[it.episode.seriesId]?.let { show -> show.sourceId in sourceIds && categoryVisible(show.categoryId) } == true }
