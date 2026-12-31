@@ -63,6 +63,10 @@ interface PlaybackQuirkDao {
     @Query("SELECT contentKey FROM playback_quirks WHERE enginePin = :pin AND (mediaType = 'LIVE') = :live")
     fun observePinned(pin: String, live: Boolean): Flow<List<String>>
 
+    /** The channels among [contentKeys] that are pinned to an engine, for one tune. */
+    @Query("SELECT * FROM playback_quirks WHERE contentKey IN (:contentKeys) AND enginePin IS NOT NULL AND mediaType = 'LIVE'")
+    suspend fun livePinsOf(contentKeys: List<String>): List<PlaybackQuirkEntity>
+
     @Query("SELECT contentKey FROM playback_quirks WHERE audioOnly = 1")
     fun observeAudioOnly(): Flow<List<String>>
 

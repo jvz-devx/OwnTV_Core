@@ -454,6 +454,11 @@ class LivePreviewEngine(
         val video = rendererReady.values.filter { it.first == C.TRACK_TYPE_VIDEO }
         return if (video.isEmpty()) null else video.any { it.second }
     }
+
+    /** When [stop] last stopped a channel whose video decoder has not been reported gone yet; 0 = none. Main
+     *  thread, and only read for the log. */
+    private var stoppedAtMs = 0L
+
     private val analytics = object : androidx.media3.exoplayer.analytics.AnalyticsListener {
         override fun onVideoCodecError(eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, videoCodecError: Exception) {
             tune.lastCodecError = codecDetail("video", videoCodecError)
@@ -535,6 +540,17 @@ class LivePreviewEngine(
 
         override fun onAudioDecoderReleased(eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, decoderName: String) {
             LiveDiagnosticsLog.event("audio decoder released: $decoderName")
+        }
+
+        /** How long this device needs to give its video decoder back after [stop]. mpv waits a fixed time for it. */
+        override fun onVideoDecoderReleased(eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, decoderName: String) {
+            if (!LiveDiagnosticsLog.enabled) return
+            val stoppedAt = stoppedAtMs
+            stoppedAtMs = 0L
+            LiveDiagnosticsLog.event(
+                if (stoppedAt == 0L) "video decoder released: $decoderName"
+                else "video decoder released: $decoderName, ${android.os.SystemClock.elapsedRealtime() - stoppedAt}ms after the stop",
+            )
         }
 
         /** The one signal that says *which* renderer is holding a channel in BUFFERING. ExoPlayer only
@@ -1380,6 +1396,10 @@ class LivePreviewEngine(
                     // BEHIND_LIVE_WINDOW 5 minutes later found the ladder "spent" and gave up.
                     if (resumed) tune.failingSinceMs = 0L
                     if (resumed) LiveDiagnosticsLog.event("playing — READY, spinner cleared, stallWatchdog cancelled")
+                    // Beside "first frame after": what is left of the opening page once the picture is there.
+                    else if (LiveDiagnosticsLog.enabled) {
+                        LiveDiagnosticsLog.event("ready after ${android.os.SystemClock.elapsedRealtime() - tune.playStartedMs}ms")
+                    }
                     // (re)start the silent-freeze poll now that we're actually playing. Reset the frame
                     // baseline so the freeze window is measured from this READY (a healthy stream renders its
                     // first frame well within the grace window; one that never does trips the watchdog).
@@ -1818,6 +1838,7 @@ class LivePreviewEngine(
         // [TuneState], so forgetting it is one assignment that cannot be partially done.
         tune = TuneState(playStartedMs = android.os.SystemClock.elapsedRealtime(), choicesKept = reloading)
         if (startPaused) tune.pausedAtMs = tune.playStartedMs
+        stoppedAtMs = 0L
         // The CH+/− press that caused this tune (if any) is claimed now, so only this tune is timed from it.
         firstFrameGate.arm(tune.playStartedMs, ZapTiming.shared.claim(tune.playStartedMs))
         deadlineMisses.set(0); deadlineArmed = false; slowServerSteps.set(0)
@@ -2206,6 +2227,8 @@ class LivePreviewEngine(
         LiveDiagnosticsLog.event("stop() — intentional")
         cancelRetry()
         tune.stoppingIntentionally = true
+        // Not on a second stop: the decoder may still be on its way out after the first.
+        if (currentUrl != null) stoppedAtMs = android.os.SystemClock.elapsedRealtime()
         currentUrl = null
         tune.hasPlayed = false; deadlineArmed = false; tune.retryCount = 0; tune.reconnectPending = false; tune.gaveUp = false; tune.decoderRebuilds = 0
         tune.failingSinceMs = 0L; _stalledSinceMs.value = null; pendingReload = null

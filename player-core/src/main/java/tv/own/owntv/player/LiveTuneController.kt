@@ -224,6 +224,9 @@ class LiveTuneController(
      */
     private var tuneToken = 0
 
+    /** When the tune in charge began, for the log (see [logHandedToMpv]). */
+    private var tuneStartedAtMs = 0L
+
     /** The app is hidden (television only, see [onHidden]): nothing may open an engine until [onVisible]. */
     private var hidden = false
 
@@ -313,6 +316,7 @@ class LiveTuneController(
         previewJob?.cancel()
         cancelLadderJobs()
         val token = ++tuneToken
+        tuneStartedAtMs = host.nowMs()
         current = channel
         if (hidden) {
             // A tune asked for behind the launcher (a delayed zap landing): it would play there. The
@@ -398,6 +402,7 @@ class LiveTuneController(
         // [launchTune] cancels an automatic hand-over still inside its release wait, which would otherwise
         // start its engine after this one starts the other: two engines on one channel.
         launchTune { token ->
+            tuneStartedAtMs = host.nowMs()
             host.pin(channel, goToMpv)
             val source = host.sourceOf(channel.sourceId)
             arm(channel, source, EnginePreference.onlyOn(goToMpv), token)
@@ -965,6 +970,7 @@ class LiveTuneController(
         }
         localUrl()?.let { local ->
             setReconnect(null, null)
+            logHandedToMpv(channel)
             engines.mpvPlay(local, (tsRequest ?: request(channel, source)).copy(startPaused = endWaiting()))
             host.onEngineStarted()
             watchMpv(channel, source, token)
@@ -992,9 +998,16 @@ class LiveTuneController(
         val url = if (LiveStreamQuirks.isKnownHls(preferred)) LiveStreamQuirks.toHlsUrl(preferred) else preferred
         if (!isCurrent(token)) return // zapped away while minting
         setReconnect(if (stalker) channel else null, source)
+        logHandedToMpv(channel)
         engines.mpvPlay(url, request(channel, source).copy(startPaused = endWaiting()))
         host.onEngineStarted()
         watchMpv(channel, source, token)
+    }
+
+    /** What the waits before mpv cost this tune: ExoPlayer's release, a portal's link, an engine tried before. */
+    private fun logHandedToMpv(channel: ChannelEntity) {
+        if (!LiveDiagnosticsLog.enabled) return
+        engineLog("'${channel.name}' handed to mpv ${host.nowMs() - tuneStartedAtMs}ms after the tune")
     }
 
     /**

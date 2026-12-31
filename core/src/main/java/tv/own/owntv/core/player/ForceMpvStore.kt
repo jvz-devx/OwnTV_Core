@@ -88,7 +88,11 @@ class ForceMpvStore(
      * (older builds) is migrated to [stableKey] on the way.
      */
     suspend fun pinFor(stableKey: String?, legacyUrl: String): Boolean? {
-        val lookup = pinOf(stableKey, legacyUrl, urls.first(), exoUrls.first()) ?: return null
+        copy.ensure()
+        // Only this channel's own rows: every tune asks, and a user can have pinned hundreds.
+        val pins = dao.livePinsOf(listOfNotNull(stableKey, legacyUrl))
+        fun keysOn(pin: String) = pins.filter { it.enginePin == pin }.map { it.contentKey }.toSet()
+        val lookup = pinOf(stableKey, legacyUrl, keysOn(MPV), keysOn(EXO)) ?: return null
         if (lookup.legacy && stableKey != null) migrateKey(legacyUrl, stableKey)
         return lookup.onMpv
     }
