@@ -34,6 +34,10 @@ interface CategoryDao {
     @Query("SELECT * FROM categories WHERE id = :id")
     suspend fun getById(id: Long): CategoryEntity?
 
+    /** Those of [ids] that are still there, in no particular order. */
+    @Query("SELECT * FROM categories WHERE id IN (:ids)")
+    suspend fun getByIds(ids: List<Long>): List<CategoryEntity>
+
     @Query("SELECT COUNT(*) FROM categories WHERE sourceId IN (:sourceIds) AND mediaType = :type")
     fun count(sourceIds: List<Long>, type: MediaType): Flow<Int>
 
