@@ -117,6 +117,9 @@ class DownloadEngineRunTest {
     /** Runs after the row was read and before the reader has it. */
     @Volatile private var onRead: () -> Unit = {}
 
+    /** Runs while the queue has chosen the download and looks up its film. */
+    @Volatile private var onChosen: () -> Unit = {}
+
     private val downloads = fake<DownloadDao> { name, args ->
         when (name) {
             "pending" -> listOf(row).filter { it.status == DownloadStatus.QUEUED || it.status == DownloadStatus.RUNNING }
@@ -146,7 +149,7 @@ class DownloadEngineRunTest {
             downloadDao = downloads,
             client = client,
             sourceDao = fake<SourceDao> { _, _ -> null },
-            movieDao = fake<MovieDao> { _, _ -> null },
+            movieDao = fake<MovieDao> { _, _ -> onChosen(); null },
             seriesDao = fake<SeriesDao> { _, _ -> null },
             streamUrlResolver = StreamUrlResolver(StalkerAuthManager(stalker), stalker),
             activityTracker = DownloadActivityTracker(),
@@ -225,6 +228,29 @@ class DownloadEngineRunTest {
         paused.countDown()
         work.join()
         assertEquals(DownloadStatus.PAUSED, row.status)
+    }
+
+    @Test
+    fun `a pause while the queue has just chosen the download stays a pause`() {
+        film = Random(10).nextBytes(1_000_000)
+        for (done in listOf(false, true)) {
+            row = row.copy(status = DownloadStatus.QUEUED)
+            onChosen = {
+                onChosen = {}
+                // What DownloadManager does for a pause: only begun, or done already.
+                runBlocking {
+                    engine.suspendTransfer(1)
+                    if (done) {
+                        downloads.updateProgress(1, DownloadStatus.PAUSED, 0, row.totalBytes, 0, null, null)
+                        engine.release(1)
+                    }
+                }
+            }
+            run()
+            assertEquals(if (done) DownloadStatus.PAUSED else DownloadStatus.QUEUED, row.status)
+            assertEquals("connections", 0, asked.size)
+            engine.release(1)
+        }
     }
 
     @Test

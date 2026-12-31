@@ -2,6 +2,7 @@ package tv.own.owntv.core.download
 
 import android.content.Context
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -168,13 +169,15 @@ class DownloadEngine(
             // waits, and [DownloadManager] kicks the queue again when the watching stops.
             if (waitsForWatching(next)) {
                 if (next.reason != DownloadReason.WAITING_FOR_WATCHING) {
-                    downloadDao.updateProgress(next.id, next.status, next.downloadedBytes, next.totalBytes, System.currentTimeMillis(), DownloadReason.WAITING_FOR_WATCHING, null)
+                    downloadDao.updateReasonWhilePending(next.id, DownloadReason.WAITING_FOR_WATCHING, System.currentTimeMillis())
                 }
                 continue
             }
-            val job = launch {
+            // LAZY, so a pause finds it before it begins. One that came earlier is still in [suppressed], or in the
+            // row by now, which [runDownload] looks at.
+            val job = launch(start = CoroutineStart.LAZY) {
                 try {
-                    runDownload(next.id, report)
+                    if (next.id !in suppressed) runDownload(next.id, report)
                 } finally {
                     if (!isActive) withContext(NonCancellable) { noteStopped(next.id) }
                 }
@@ -183,6 +186,7 @@ class DownloadEngine(
             // Only once it has really ended: stopped by the system it is still busy with its file and row for a
             // moment, and a pause or delete has to wait for that too.
             job.invokeOnCompletion { active.remove(next.id, job) }
+            job.start()
             try {
                 job.join()
             } finally {
@@ -230,7 +234,7 @@ class DownloadEngine(
     }
 
     private suspend fun runDownload(id: Long, onProgress: (DownloadProgress) -> Unit) {
-        val d = downloadDao.getById(id) ?: return
+        val d = downloadDao.getById(id)?.takeIf { it.status == DownloadStatus.QUEUED || it.status == DownloadStatus.RUNNING } ?: return
         if (isServerDownload(d.filePath)) return runServerDownload(id, d, onProgress)
         val target = MediaTarget.of(context, d.filePath)
         // A download folder on removable storage can simply be gone (card pulled, USB unplugged),
