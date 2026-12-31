@@ -63,7 +63,7 @@ data class CatchupProgrammeStart(val title: String, val startMs: Long) {
             // await() is cancellable even where the network read inside is not.
             val answer = lookups.async {
                 try {
-                    reader.nowNext(channel, cust, globalShiftMinutes)
+                    reader.nowNext(channel, cust, globalShiftMinutes, withPast = false)
                 } catch (c: kotlinx.coroutines.CancellationException) {
                     throw c
                 } catch (e: Exception) {
