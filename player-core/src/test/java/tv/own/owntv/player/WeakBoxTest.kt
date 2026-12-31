@@ -177,6 +177,21 @@ class WeakBoxTest {
         assertTrue(core.destroyed)
     }
 
+    @Test
+    fun `an mpv whose film is closed during a shortage goes too, on Android 14 and later`() {
+        box(tiny)
+        h.recreateSurface()
+        memory(availMib = 90)
+        engines.onAppForegrounded(); h.settle()
+        h.playFilm("http://h/1.mkv"); h.opened()
+        val core = h.core
+        assertFalse("it plays", core.destroyed)
+        h.player.stop(); h.settle()
+        h.player.detachSurface(); h.settle()
+        h.advance(6_000)
+        assertTrue(core.destroyed)
+    }
+
     // --- ExoPlayer live ---
 
     @Test
