@@ -322,60 +322,31 @@
 1	technical	core/src/main/java/tv/own/owntv/core/brand/AppRestartActivity.kt	component
 1	technical	core/src/main/java/tv/own/owntv/core/brand/AppRestartActivity.kt	pid
 7	empty	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	\0
-1	regex	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	(?i)(?:\\b5[._ ]1\\b|\\bDDP?\\s*5[._ ]1\\b|\\bAC-?3\\s*5[._ ]1\\b)
-1	regex	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	(?i)(?:\\b7[._ ]1\\b|\\bDDP?\\s*7[._ ]1\\b)
-1	regex	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	(?i)[|\\[({]\\s*($LANGUAGE_CODES)\\s*[|\\])}]
-1	regex	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	(?i)\\b(?:(?:DOLBY\\s*)?ATMOS|DDP?\\s*[57][._ ]1|AC-?3\\s*5[._ ]1|[257][._ ]0|[57][._ ]1)\\b
-1	regex	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	(?i)\\b(?:4K|UHD|2160P|3840P)\\b
-1	regex	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	(?i)\\b(?:8K|4K|UHD|2160P|3840P|FHD|1080P|HD|720P|SD)\\b
-1	regex	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	(?i)\\b(?:DOLBY\\s*)?ATMOS\\b
-1	regex	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	(?i)\\b(?:DOLBY\\s*VISION|DOVI|DV)\\b
-1	regex	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	(?i)\\b(?:DOLBY\\s*VISION|DOVI|DV|HDR10\\+?|HDR)\\b
-1	regex	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	(?i)\\b(?:FHD|1080P)\\b
-1	regex	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	(?i)\\b(?:HD|720P)\\b
-1	regex	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	(?i)\\b2[._ ]0\\b
-1	regex	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	(?i)\\b8K\\b
-1	regex	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	(?i)\\bHDR10\\+(?!\\w)
-1	regex	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	(?i)\\bHDR10\\b
-1	regex	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	(?i)\\bHDR\\b
-1	regex	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	(?i)\\bSD\\b
-2	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	1080P
-1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	2 0
-1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	2.0
-2	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	2160P
-1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	2_0
-2	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	3840P
-2	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	4K
-1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	5 0
-1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	5 1
-1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	5.0
-1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	5.1
-1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	5_0
-1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	5_1
-1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	7 0
-1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	7 1
-1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	7.0
-1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	7.1
-2	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	720P
-1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	7_0
-1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	7_1
-2	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	8K
+1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	1080P
+1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	2160P
+1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	3840P
+1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	4K
+1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	720P
+1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	8K
+1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	8K|4K|UHD|2160P|3840P|FHD|1080P|HD|720P|SD
+1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	AC-3
+1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	AC3
 1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	ATMOS
+1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	DD
+1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	DDP
 1	regex	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	DE|EN|FR|ES|PT|AR|NL|PL|TR|RU|BG|ZH|HR|CS|DA|ET|FI|EL|HE|HI|HU|ID|JA|KO|LV|LT|MS|NO|FA|RO|SR|SK|SL|SV|TH|UK|VI
 2	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	DOLBY
-2	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	DOVI
-2	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	DV
+1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	DOVI|DV
 1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	Dolby Atmos
 1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	Dolby Vision
-2	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	FHD
-2	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	HD
-3	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	HDR
-2	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	HDR10
-3	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	HDR10+
-2	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	SD
-2	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	UHD
-1	regex	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	\\s($LANGUAGE_CODES)\\s*$
-1	regex	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	^\\s*($LANGUAGE_CODES)(?=\\s*[|:_-])
+1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	FHD
+1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	HD
+2	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	HDR
+1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	HDR10
+2	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	HDR10+
+1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	HDR10+|HDR10|HDR
+1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	UHD
+1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	VISION
 1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	__unmatchable_${rawName.hashCode().toUInt().toString(16)}
 1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	•
 1	log	core/src/main/java/tv/own/owntv/core/categorylock/CategoryRelock.kt	CategoryRelock
@@ -3261,24 +3232,17 @@
 1	log	core/src/main/java/tv/own/owntv/core/metadata/ProviderMovieDetails.kt	ProviderMovieDetails
 1	log	core/src/main/java/tv/own/owntv/core/metadata/ProviderMovieDetails.kt	get_vod_info failed for film ${movie.id}: ${e.javaClass.simpleName}
 1	regex	core/src/main/java/tv/own/owntv/core/metadata/TitleMatchScorer.kt	\\s+
-11	empty	core/src/main/java/tv/own/owntv/core/metadata/TitleNormalizer.kt	\0
-1	technical	core/src/main/java/tv/own/owntv/core/metadata/TitleNormalizer.kt	(?:\\s*(?:e|ep|episode|x)\\s*\\d{1,4})?\\s*$
-1	regex	core/src/main/java/tv/own/owntv/core/metadata/TitleNormalizer.kt	(?i)[\\s\\-–—:._]*(?:(?:season|saison|temporada|staffel)\\s*\\d{1,2}|s\\d{1,2})
-1	regex	core/src/main/java/tv/own/owntv/core/metadata/TitleNormalizer.kt	(?i)\\b(4k|uhd|fhd|hd|sd|hevc|h\\.?265|h\\.?264|x265|x264|hdr10?\\+?|dolby|atmos|
-1	technical	core/src/main/java/tv/own/owntv/core/metadata/TitleNormalizer.kt	10bit|8bit|60fps|50fps|aac|e?ac3|dts|ddp?|[257]\\.1|hdtc|hdcam|camrip)\\b
+7	empty	core/src/main/java/tv/own/owntv/core/metadata/TitleNormalizer.kt	\0
+1	technical	core/src/main/java/tv/own/owntv/core/metadata/TitleNormalizer.kt	10BIT|8BIT|60FPS|50FPS|AAC|EAC3|AC3|DTS|DDP|DD|2.1|5.1|7.1|HDTC|HDCAM|CAMRIP
+1	technical	core/src/main/java/tv/own/owntv/core/metadata/TitleNormalizer.kt	4K|UHD|FHD|HD|SD|HEVC|H.265|H265|H.264|H264|X265|X264|HDR10+|HDR10|HDR1+|HDR1|DOLBY|ATMOS|
+1	technical	core/src/main/java/tv/own/owntv/core/metadata/TitleNormalizer.kt	BLURAY|BDRIP|DVDRIP|HDRIP|IMAX|EXTENDED|UNCUT|REMASTERED|VIP|
+1	technical	core/src/main/java/tv/own/owntv/core/metadata/TitleNormalizer.kt	CAM|TS|HDTS|TC|PREDVD|PRE-DVD
+1	technical	core/src/main/java/tv/own/owntv/core/metadata/TitleNormalizer.kt	E|EP|EPISODE|X
+1	technical	core/src/main/java/tv/own/owntv/core/metadata/TitleNormalizer.kt	FR|EN|DE|ES|PT|NL|PL|TR|AR|RU|LAT|SUB|DUB|MULTI
 1	technical	core/src/main/java/tv/own/owntv/core/metadata/TitleNormalizer.kt	HD SD FHD UHD HEVC VIP MULTI SUB DUB LAT
-1	regex	core/src/main/java/tv/own/owntv/core/metadata/TitleNormalizer.kt	[\\[(]?\\b(19\\d{2}|20\\d{2})\\b[\\])]?
-1	regex	core/src/main/java/tv/own/owntv/core/metadata/TitleNormalizer.kt	[\\[{(][^\\[\\]{}()]*[\\]})]
-1	regex	core/src/main/java/tv/own/owntv/core/metadata/TitleNormalizer.kt	[🇦-🇿]
-1	regex	core/src/main/java/tv/own/owntv/core/metadata/TitleNormalizer.kt	\\s+(?:FR|EN|DE|ES|PT|NL|PL|TR|AR|RU|LAT|SUB|DUB|MULTI)$
-1	regex	core/src/main/java/tv/own/owntv/core/metadata/TitleNormalizer.kt	\\s+[-–—]\\s+(?:CAM|TS|HDTS|TC|PRE-?DVD)$
-1	regex	core/src/main/java/tv/own/owntv/core/metadata/TitleNormalizer.kt	\\s{2,}
-1	regex	core/src/main/java/tv/own/owntv/core/metadata/TitleNormalizer.kt	^[\\s\\-–—|:._]+|[\\s\\-–—|:._]+$
-1	regex	core/src/main/java/tv/own/owntv/core/metadata/TitleNormalizer.kt	^\\s*([0-9A-Z][0-9A-Z+\\-]*(?:\\s+[0-9A-Z+\\-]+)*)\\s+[-–—]\\s+
-1	regex	core/src/main/java/tv/own/owntv/core/metadata/TitleNormalizer.kt	^\\s*([A-Z0-9+]{1,8}(?:-[A-Z0-9+]{1,8}){0,2})\\s*[|:]\\s*
-1	technical	core/src/main/java/tv/own/owntv/core/metadata/TitleNormalizer.kt	imax|extended|uncut|remastered|vip|
-1	technical	core/src/main/java/tv/own/owntv/core/metadata/TitleNormalizer.kt	multi[- ]?sub|multisub|dual[- ]?audio|remux|web[- ]?dl|webrip|bluray|bdrip|dvdrip|hdrip|
-1	technical	core/src/main/java/tv/own/owntv/core/metadata/TitleNormalizer.kt	vostfr|vost|vf|subbed|dubbed|dublado|legendado|castellano|truefrench|hdlight|
+1	technical	core/src/main/java/tv/own/owntv/core/metadata/TitleNormalizer.kt	MULTI-SUB|MULTI SUB|MULTISUB|DUAL-AUDIO|DUAL AUDIO|DUALAUDIO|REMUX|WEB-DL|WEB DL|WEBDL|WEBRIP|
+1	technical	core/src/main/java/tv/own/owntv/core/metadata/TitleNormalizer.kt	SEASON|SAISON|TEMPORADA|STAFFEL|S
+1	technical	core/src/main/java/tv/own/owntv/core/metadata/TitleNormalizer.kt	VOSTFR|VOST|VF|SUBBED|DUBBED|DUBLADO|LEGENDADO|CASTELLANO|TRUEFRENCH|HDLIGHT|
 1	log	core/src/main/java/tv/own/owntv/core/metadata/TmdbAppKey.kt	TmdbAppKey
 1	url	core/src/main/java/tv/own/owntv/core/metadata/TmdbAppKey.kt	https://cfg.owntv.me/tmdb/v1.json
 2	preference-key	core/src/main/java/tv/own/owntv/core/metadata/TmdbAppKey.kt	key
