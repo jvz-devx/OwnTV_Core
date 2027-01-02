@@ -10,8 +10,11 @@ import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
@@ -69,12 +72,14 @@ class SearchTypingTest {
     /** In a file, as in the app: one in memory has a single connection. */
     private val db = Room.databaseBuilder(app, OwnTVDatabase::class.java, "typing-test.db")
         .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING).setDriver(driver).build()
-    private val settings = SettingsRepository(app, LocaleStore.from(app))
+    private val settingsScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val settings = SettingsRepository(app, LocaleStore.from(app), settingsScope)
     private val store = CustomizationStore(app, CategoryLockView(settings, CategoryUnlockSession(), db.categoryDao(), db.profileDao()))
     private val reader = SearchReader(db.channelDao(), db.categoryDao(), db.movieDao(), db.seriesDao(), db.profileDao(), store, db.epgDao(), settings)
 
     @After
     fun close() {
+        settingsScope.cancel()
         db.close()
         app.deleteDatabase("typing-test.db")
     }

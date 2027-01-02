@@ -289,14 +289,16 @@ object SeekSteps {
  * Persists app-level preferences: global ones in the settings file, per-profile ones under keys that
  * carry the profile id.
  */
-class SettingsRepository(private val context: Context, private val localeStore: LocaleStore) :
-    CustomizePinSettings by CustomizePinStore(context.dataStore) {
-
+class SettingsRepository(
+    private val context: Context,
+    private val localeStore: LocaleStore,
     /**
      * Scope for the warm settings snapshots below. Lives as long as this singleton — deliberately never
-     * cancelled, because the alternative is paying a DataStore read on every metadata resolve.
+     * cancelled by the app, because the alternative is paying a DataStore read on every metadata resolve.
+     * A test that makes its own repository passes one to cancel.
      */
-    private val repoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val repoScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+) : CustomizePinSettings by CustomizePinStore(context.dataStore) {
 
     /** Result of importing the optional locale field without allowing bad backup data to abort the restore. */
     data class SettingsImportResult(
