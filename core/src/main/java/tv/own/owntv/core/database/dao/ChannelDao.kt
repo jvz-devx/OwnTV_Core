@@ -283,6 +283,14 @@ interface ChannelDao {
     @Query("SELECT * FROM channels WHERE sourceId IN (:sourceIds) AND number = :number ORDER BY sourceId ASC, sortOrder ASC, name ASC, id ASC")
     suspend fun findByNumberUnordered(sourceIds: List<Long>, number: Int): List<ChannelEntity>
 
+    /** The lowest channel number from [from] to [to] in the source, leaving out the folders in [excluded], or null.
+     *  One step into the (sourceId, number) index: it ends at the first channel it finds. */
+    @Query(
+        "SELECT MIN(number) FROM channels WHERE sourceId = :sourceId AND number BETWEEN :from AND :to " +
+            "AND (categoryId IS NULL OR categoryId NOT IN (:excluded))",
+    )
+    suspend fun lowestNumber(sourceId: Long, from: Int, to: Int, excluded: Set<Long>): Int?
+
     /** Bounded window of channels in provider order AFTER [afterSortOrder]/[afterId] within a category.
      *  Combined with [channelsBeforeCategory] to build a neighbourhood around a tuned channel.
      *  Ordered by (sortOrder, id) to match the cursor predicate — avoids mismatch when sortOrder ties. */
