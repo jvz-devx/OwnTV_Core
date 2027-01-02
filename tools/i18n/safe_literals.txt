@@ -2641,6 +2641,7 @@
 1	log	core/src/main/java/tv/own/owntv/core/epg/GuideMatches.kt	guide match ids=${ids.size} fromCache=${filled.size} toFetch=${fetch.size} feeds=$carrying
 1	log	core/src/main/java/tv/own/owntv/core/epg/GuideMatches.kt	guide re-sync not queued feed=$id
 1	protocol	core/src/main/java/tv/own/owntv/core/epg/GuideMatches.kt	match
+1	sql	core/src/main/java/tv/own/owntv/core/epg/StoredGuide.kt	SELECT epgChannelId, startMs, id, contentHash FROM epg_programmes WHERE sourceId = ? ORDER BY epgChannelId, startMs
 1	protocol	core/src/main/java/tv/own/owntv/core/files/AudioDetails.kt	"
 1	protocol	core/src/main/java/tv/own/owntv/core/files/AudioDetails.kt	1.0
 1	protocol	core/src/main/java/tv/own/owntv/core/files/AudioDetails.kt	3
@@ -3627,7 +3628,6 @@
 1	technical	core/src/main/java/tv/own/owntv/core/parser/XmltvScanner.kt	id
 1	technical	core/src/main/java/tv/own/owntv/core/parser/XmltvScanner.kt	programme
 2	technical	core/src/main/java/tv/own/owntv/core/parser/XmltvScanner.kt	rating
-1	technical	core/src/main/java/tv/own/owntv/core/parser/XmltvScanner.kt	rating
 1	technical	core/src/main/java/tv/own/owntv/core/parser/XmltvScanner.kt	src
 1	technical	core/src/main/java/tv/own/owntv/core/parser/XmltvScanner.kt	start
 1	technical	core/src/main/java/tv/own/owntv/core/parser/XmltvScanner.kt	stop
@@ -4203,7 +4203,6 @@
 1	sql	core/src/main/java/tv/own/owntv/core/repository/EpgRepository.kt	INSERT OR REPLACE INTO `epg_programmes` (`id`,`sourceId`,`epgChannelId`,`startMs`,`stopMs`,`title`,`description`,
 1	protocol	core/src/main/java/tv/own/owntv/core/repository/EpgRepository.kt	Portal guide source $portalSourceId no longer exists
 1	sql	core/src/main/java/tv/own/owntv/core/repository/EpgRepository.kt	SELECT MIN(`$column`)
-1	sql	core/src/main/java/tv/own/owntv/core/repository/EpgRepository.kt	SELECT epgChannelId, startMs, id, contentHash FROM epg_programmes WHERE sourceId = ? ORDER BY epgChannelId, startMs
 2	log	core/src/main/java/tv/own/owntv/core/repository/EpgRepository.kt	Unable to analyze EPG tables
 1	log	core/src/main/java/tv/own/owntv/core/repository/EpgRepository.kt	Unable to create EPG guide index
 1	log	core/src/main/java/tv/own/owntv/core/repository/EpgRepository.kt	Unable to read EPG matches — keeping all history this run

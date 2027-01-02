@@ -43,6 +43,30 @@ class FeedDedupeTest {
         assertTrue(d.accept("b", 0, 60 * min, "Film"))
     }
 
+    @Test fun `it says when another programme had the same start`() {
+        val d = FeedDedupe()
+        fun again(channel: String, start: Long, stop: Long, title: String) = d.accept(channel, start * min, stop * min, title) to d.sameStart
+        assertEquals(true to false, again("a", 10, 20, "Mass"))
+        assertEquals(true to true, again("a", 10, 15, "Live: Mass"))
+        assertEquals(true to false, again("a", 11, 20, "News"))
+        assertEquals(true to false, again("b", 10, 20, "Mass"))
+        assertEquals(true to false, again("a", 0, 10, "Before"))
+        assertEquals(true to true, again("a", 0, 5, "Before that"))
+    }
+
+    /** There can be millions of them. */
+    @Test fun `it holds sixteen bytes for a programme`() {
+        val threads = java.lang.management.ManagementFactory.getThreadMXBean() as com.sun.management.ThreadMXBean
+        // The first time it is used also loads classes.
+        val each = (1..3).minOf {
+            val before = threads.currentThreadAllocatedBytes
+            val d = FeedDedupe { 5_000 }
+            for (channel in listOf("a", "b")) for (i in 0 until 5_000L) d.accept(channel, i * min, (i + 1) * min, i)
+            (threads.currentThreadAllocatedBytes - before) / 10_000.0
+        }
+        assertTrue("$each bytes", each < 17)
+    }
+
     /** The rule written down the long way, over feeds in and out of order of time, with stops far off. */
     @Test fun `every answer is that of comparing with all accepted programmes`() {
         class Slot(val startMs: Long, val stopMs: Long, val title: String)

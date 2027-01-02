@@ -34,6 +34,7 @@ import tv.own.owntv.core.database.entity.SourceEntity
 import tv.own.owntv.core.database.entity.computeContentHash
 import tv.own.owntv.core.database.entity.withDetails
 import tv.own.owntv.core.epg.FeedDedupe
+import tv.own.owntv.core.epg.StoredGuide
 import tv.own.owntv.core.epg.GuideIdVariants
 import tv.own.owntv.core.live.epgKeyOf
 import tv.own.owntv.core.model.SourceType
@@ -371,9 +372,9 @@ class EpgRepository(
         val channelBuffer = ArrayList<EpgChannelEntity>()
         val channelsWithProgrammes = HashSet<String>()
         val buffer = ArrayList<EpgProgrammeEntity>(chunkSize)
-        val hashTracker = ProgrammeHashTracker(storeId)
+        val storedGuide = StoredGuide(storeId)
         val preloadStartedAt = SystemClock.elapsedRealtime()
-        if (!freshSource) hashTracker.preload(db)
+        if (!freshSource) storedGuide.preload(db)
         Log.d("EpgRepository", "EPG hash preload sourceId=$storeId ms=${SystemClock.elapsedRealtime() - preloadStartedAt}")
         var processedCount = 0
         var writtenCount = 0
@@ -423,7 +424,7 @@ class EpgRepository(
             channelBuffer.clear()
         }
         // One per sync: drops a feed's second copy of a programme before it is written (FeedDedupe).
-        val feedDedupe = FeedDedupe()
+        val feedDedupe = FeedDedupe(expected = storedGuide::count)
         // The past is accepted only where retention would keep it: the recent past everywhere, the
         // whole archive window for catch-up channels. Accepting a week of history for every channel
         // and deleting it after the sync meant re-inserting all of it on every sync.
@@ -470,8 +471,8 @@ class EpgRepository(
                                     ) continue
                                     channelsWithProgrammes.add(target)
                                     val hash = programme.contentHash
-                                    val rowId = hashTracker.observe(target, startMs, hash)
-                                    if (rowId == ProgrammeHashTracker.UNCHANGED) {
+                                    val rowId = storedGuide.observe(target, startMs, hash, again = feedDedupe.sameStart)
+                                    if (rowId == StoredGuide.UNCHANGED) {
                                         skipped++
                                     } else {
                                         // No id = a new row.
@@ -566,7 +567,7 @@ class EpgRepository(
         Log.d("EpgRepository", "EPG prune sourceId=$storeId ms=${SystemClock.elapsedRealtime() - parsedAt}")
         val complete = interruption == null && feed?.complete == true
         if (complete) {
-            removedProgrammes = pruneRemovedProgrammes(storeId, hashTracker)
+            removedProgrammes = pruneRemovedProgrammes(storeId, storedGuide)
             removedChannels = pruneRemovedChannels(storeId, channels, now)
         }
         // No collapse after the sync any more. Deleting one feed's copy of a programme another feed also
@@ -775,23 +776,27 @@ class EpgRepository(
         }
     }
 
-    private suspend fun pruneRemovedProgrammes(sourceId: Long, tracker: ProgrammeHashTracker): Int {
+    private suspend fun pruneRemovedProgrammes(sourceId: Long, tracker: StoredGuide): Int {
         val startedAt = SystemClock.elapsedRealtime()
-        val stale = tracker.unlisted()
-        val count = stale.size / 2
-        for (from in 0 until count step DELETE_CHUNK) {
+        var count = 0
+        // A transaction's worth at a time.
+        val stale = LongArray(DELETE_CHUNK * 2)
+        while (true) {
+            val used = tracker.nextUnlisted(stale)
+            if (used == 0) break
             db.useWriterConnection { connection ->
                 connection.immediateTransaction {
                     usePrepared(DELETE_UNLISTED_SQL) { statement ->
-                        for (i in from until minOf(from + DELETE_CHUNK, count)) {
-                            statement.bindLong(1, stale[i * 2])
-                            statement.bindLong(2, stale[i * 2 + 1])
+                        for (i in 0 until used step 2) {
+                            statement.bindLong(1, stale[i])
+                            statement.bindLong(2, stale[i + 1])
                             statement.step()
                             statement.reset()
                         }
                     }
                 }
             }
+            count += used / 2
         }
         Log.d("EpgRepository", "EPG programme prune sourceId=$sourceId unlisted=$count ms=${SystemClock.elapsedRealtime() - startedAt}")
         return count
@@ -1139,142 +1144,6 @@ class EpgRepository(
         private const val CACHE_TTL_MS = 24L * 60 * 60 * 1000 // reuse a cached XMLTV for incremental matches up to 24h
         private const val PROGRESS_PROGRAMME_STEP = 500
         private const val EPG_DOWNLOAD_ATTEMPTS = 3
-    }
-}
-
-/**
- * What is stored of a source, to tell which programmes of its feed are new or changed. A fresh source has
- * nothing to compare with — there the per-channel state only dedupes repeats inside the feed itself.
- *
- * Every stored programme is in here, as three primitive arrays per channel sorted by start time: 21 bytes
- * each, where its row and index entries take some 350 on disk. It used to stop at 400,000 programmes, and the
- * channels after that were then written again in full by every sync. That did not keep memory in bounds either:
- * [FeedDedupe] holds 24 bytes for every programme of the same feed.
- */
-private class ProgrammeHashTracker(private val sourceId: Long) {
-    /** One channel's stored rows (sorted by start) plus what this run has seen and added. */
-    private class ChannelState(val starts: LongArray, val ids: LongArray, val hashes: IntArray) {
-        val seen = BooleanArray(starts.size)
-        /** Start times first met in this run (new rows) — a repeat of one is the feed's own duplicate. */
-        val added = StartTimes()
-        /** The feed delivered at least one programme for this channel this run. */
-        val reached get() = listedFromMs != Long.MAX_VALUE
-        /** Start of the earliest programme the feed delivered for this channel this run. */
-        var listedFromMs = Long.MAX_VALUE
-    }
-
-    /**
-     * Start times, sorted, as plain numbers: the first sync of a guide keeps one for every programme, and
-     * boxed in a set they took six times as much. Feeds list a channel in order of time, so nearly every
-     * one goes at the end.
-     */
-    private class StartTimes {
-        private var times = LongArray(16)
-        private var count = 0
-
-        /** False when [time] was there already. */
-        fun add(time: Long): Boolean {
-            var at = count
-            if (count > 0 && time <= times[count - 1]) {
-                at = times.binarySearch(time, 0, count)
-                if (at >= 0) return false
-                at = -at - 1
-            }
-            if (count == times.size) times = times.copyOf(count * 2)
-            times.copyInto(times, at + 1, at, count)
-            times[at] = time
-            count++
-            return true
-        }
-    }
-
-    private val byChannel = HashMap<String, ChannelState>()
-
-    /**
-     * Loads the source's stored rows in one ordered read, straight into the per-channel arrays.
-     * Asking channel by channel as the feed reaches each one was thousands of queries — on a TV about
-     * ten seconds of a re-sync.
-     */
-    suspend fun preload(db: tv.own.owntv.core.database.OwnTVDatabase) {
-        db.useReaderConnection { connection ->
-            connection.usePrepared(
-                "SELECT epgChannelId, startMs, id, contentHash FROM epg_programmes WHERE sourceId = ? ORDER BY epgChannelId, startMs",
-            ) { statement ->
-                statement.bindLong(1, sourceId)
-                var channel: String? = null
-                var starts = LongArray(64)
-                var ids = LongArray(64)
-                var hashes = IntArray(64)
-                var n = 0
-                fun flush() {
-                    val key = channel ?: return
-                    byChannel[key] = ChannelState(starts.copyOf(n), ids.copyOf(n), hashes.copyOf(n))
-                    n = 0
-                }
-                while (statement.step()) {
-                    val key = statement.getText(0)
-                    if (key != channel) {
-                        flush()
-                        channel = key
-                    }
-                    if (n == starts.size) {
-                        starts = starts.copyOf(n * 2)
-                        ids = ids.copyOf(n * 2)
-                        hashes = hashes.copyOf(n * 2)
-                    }
-                    starts[n] = statement.getLong(1)
-                    ids[n] = statement.getLong(2)
-                    hashes[n] = statement.getLong(3).toInt()
-                    n++
-                }
-                flush()
-            }
-        }
-    }
-
-    /**
-     * What to do with one parsed programme: [UNCHANGED], or the id to write it under, 0 for a new row.
-     */
-    fun observe(channel: String, startMs: Long, hash: Int): Long {
-        // Not among the stored channels: everything it lists is new.
-        val state = byChannel.getOrPut(channel) { ChannelState(LongArray(0), LongArray(0), IntArray(0)) }
-        if (startMs < state.listedFromMs) state.listedFromMs = startMs
-        // A second programme at the same start on the same channel in THIS feed (feeds list e.g.
-        // "Mass" and "Live: Mass" at one start time): the first wins. Letting the later one overwrite
-        // it made the stored row alternate between the two, so it was rewritten on every sync.
-        val i = state.starts.binarySearch(startMs)
-        if (i < 0) {
-            return if (state.added.add(startMs)) 0L else UNCHANGED
-        }
-        if (state.seen[i]) return UNCHANGED
-        state.seen[i] = true
-        return if (state.hashes[i] == hash) UNCHANGED else state.ids[i]
-    }
-
-    /**
-     * Stored programmes that never appeared in the feed. Only channels the feed reached: one it sent
-     * nothing for keeps its guide. What was over before the feed's list begins must stay (most feeds start at
-     * about now, and an archive cannot be downloaded again), hence the second number of each pair: the row's
-     * id, and where the feed's own list for its channel begins.
-     */
-    fun unlisted(): LongArray {
-        var count = 0
-        for (state in byChannel.values) if (state.reached) count += state.seen.count { !it }
-        val rows = LongArray(count * 2)
-        var n = 0
-        for (state in byChannel.values) {
-            if (!state.reached) continue
-            for (i in state.starts.indices) {
-                if (state.seen[i]) continue
-                rows[n++] = state.ids[i]
-                rows[n++] = state.listedFromMs
-            }
-        }
-        return rows
-    }
-
-    companion object {
-        const val UNCHANGED = -1L
     }
 }
 

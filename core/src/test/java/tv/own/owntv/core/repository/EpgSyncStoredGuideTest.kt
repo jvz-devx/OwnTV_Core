@@ -259,6 +259,25 @@ class EpgSyncStoredGuideTest {
         assertEquals(listOf("a while ago", "on now", "next"), titles("plain"))
     }
 
+    /** Ids and times that do not fit the small numbers they are normally kept as. */
+    @Test
+    fun `stored rows far apart are compared like any other`() {
+        runBlocking {
+            db.epgDao().upsertProgrammes(
+                listOf(
+                    stored("plain", 4, 5, "far id").copy(id = 9_000_000_000_000),
+                    stored("plain", 5, 6, "half a second off").copy(startMs = now + 5 * hour + 500),
+                    stored("plain", 7, 8, "low id").copy(id = -5_000_000_000),
+                ),
+            )
+        }
+        body = feed(programme("plain", 1, 2, "next"), programme("plain", 4, 5, "far id, renamed"), programme("plain", 5, 6, "on the second"), programme("plain", 7, 8, "low id, renamed"), programme("plain", 7, 8, "another at seven")).toByteArray()
+        refresh()
+        assertEquals(listOf("a while ago", "on now", "next", "far id, renamed", "on the second", "low id, renamed"), titles("plain"))
+        val ids = runBlocking { db.useReaderConnection { c -> c.usePrepared("SELECT id FROM epg_programmes WHERE title LIKE '%renamed' ORDER BY id") { s -> buildList { while (s.step()) add(s.getLong(0)) } } } }
+        assertEquals(listOf(-5_000_000_000, 9_000_000_000_000), ids)
+    }
+
     @Test
     fun `a cut feed with a closing tag in a comment before it removes nothing`() {
         runBlocking { db.epgDao().upsertProgrammes((3..27).map { stored("plain", it, it + 1, "Show $it") }) }
