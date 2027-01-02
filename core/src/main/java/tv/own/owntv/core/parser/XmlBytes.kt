@@ -119,6 +119,9 @@ internal class XmlBytes(var buf: ByteArray) {
         return if (p < 0) p else if (buf[p].toInt() == '>'.code) p + 1 else ODD
     }
 
+    /** Whether the end tag at [at] is that of a [name]. */
+    fun isEndOf(at: Int, name: ByteArray): Boolean = nameEnd(at + 2).let { it > 0 && equal(at + 2, it, name) }
+
     // --- Text and what may stand in it ---
 
     /** Text that nobody reads, up to the next `<`. */

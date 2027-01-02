@@ -11,7 +11,7 @@ import java.io.SequenceInputStream
  * parser every one of them cost a dozen strings.
  *
  * Only for a feed in UTF-8 without a DTD of its own, and only as far as it is well-formed. From the first thing
- * that is not, [rest] gives the feed on to the lenient parser.
+ * that is not, the lenient parser goes on with [prologue] and [rest].
  */
 internal class XmltvScanner(private val input: InputStream) {
 
@@ -20,7 +20,8 @@ internal class XmltvScanner(private val input: InputStream) {
     private var ended = false
 
     /** The start of the feed up to and including `<tv>`. */
-    private var prologue = ByteArray(0)
+    var prologue = ByteArray(0)
+        private set
 
     // --- The element [next] found ---
 
@@ -66,11 +67,8 @@ internal class XmltvScanner(private val input: InputStream) {
         }
     }
 
-    /** What was not read yet, as a feed of its own. */
-    fun rest(): InputStream = SequenceInputStream(
-        ByteArrayInputStream(prologue),
-        SequenceInputStream(ByteArrayInputStream(xml.buf, pos, xml.limit - pos), input),
-    )
+    /** What was not read yet. */
+    fun rest(): InputStream = SequenceInputStream(ByteArrayInputStream(xml.buf, pos, xml.limit - pos), input)
 
     /** More of the feed behind what is in the buffer. False when there is none, or an element is absurdly long. */
     private fun fill(): Boolean {
@@ -103,7 +101,7 @@ internal class XmltvScanner(private val input: InputStream) {
             val encoding = match.groupValues[1] + match.groupValues[2]
             if (p == 0 && encoding.isNotEmpty() && UTF_8.none { it.equals(encoding, ignoreCase = true) }) return XmlBytes.ODD
             p = end
-        }
+        } else if (xml.startsWith(p, XML_START)) return XmlBytes.ODD // the lenient parser takes it for a declaration as well
         while (true) {
             while (p < xml.limit && xml.buf[p].toInt().let { it == 0x20 || it in 0x09..0x0D }) p++
             if (p + 9 >= xml.limit) return XmlBytes.MORE
@@ -342,7 +340,7 @@ internal class XmltvScanner(private val input: InputStream) {
             if (p == d.limit - 1) break
             when (d.buf[p + 1].toInt()) {
                 '/'.code -> {
-                    if (d.startsWith(p, RATING_END)) reader.inRating = false
+                    if (d.isEndOf(p, RATING)) reader.inRating = false
                     p++
                 }
                 '!'.code, '?'.code -> p = d.markup(p)
@@ -400,7 +398,7 @@ internal class XmltvScanner(private val input: InputStream) {
         val TITLE = "title".toByteArray()
         val DESC = "desc".toByteArray()
 
-        val RATING_END = "</rating".toByteArray()
+        val RATING = "rating".toByteArray()
         val DETAILS = XmltvDetailReader.ELEMENTS.map { it.toByteArray() }.toTypedArray()
 
         /** What the lenient parser would act on wherever it stands, so it must not be passed over inside something else. */

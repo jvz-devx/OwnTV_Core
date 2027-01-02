@@ -7,10 +7,12 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import org.xmlpull.v1.XmlPullParser
 import org.xmlpull.v1.XmlPullParserException
+import java.io.ByteArrayInputStream
 import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.PushbackInputStream
+import java.io.SequenceInputStream
 import java.util.zip.GZIPInputStream
 import org.tukaani.xz.XZInputStream
 
@@ -124,6 +126,7 @@ object XmltvParser {
         }
 
         // Then the rest, from the first thing that is not: for most feeds that is the closing tag.
+        // Only what was not read yet tells how the feed ends: a comment before the first element may hold a closing tag.
         val stream = TailStream(if (leniently) feed else scanner.rest())
         val parser = Xml.newPullParser()
         parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)
@@ -132,7 +135,7 @@ object XmltvParser {
         // "END_TAG expected …" and aborting the whole sync over a single bad tag.
         runCatching { parser.setFeature("http://xmlpull.org/v1/doc/features.html#relaxed", true) }
         try {
-            parser.setInput(stream, null)
+            parser.setInput(SequenceInputStream(ByteArrayInputStream(scanner.prologue), stream), null)
         } catch (e: XmlPullParserException) {
             // It already reads the first bytes to find the encoding, and wraps whatever goes wrong there.
             throw e.detail as? GuideTooLargeException ?: e

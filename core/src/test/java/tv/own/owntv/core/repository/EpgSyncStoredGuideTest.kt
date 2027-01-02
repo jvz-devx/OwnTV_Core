@@ -259,6 +259,18 @@ class EpgSyncStoredGuideTest {
         assertEquals(listOf("a while ago", "on now", "next"), titles("plain"))
     }
 
+    @Test
+    fun `a cut feed with a closing tag in a comment before it removes nothing`() {
+        runBlocking { db.epgDao().upsertProgrammes((3..27).map { stored("plain", it, it + 1, "Show $it") }) }
+        val whole = feed(*(1..27).map { programme("plain", it, it + 1, "Show $it" + " and more".repeat(20)) }.toTypedArray())
+        for (comment in listOf("<!-- template: <tv><programme/></tv> -->", "<?by </tv>?>", "<!-- <tv/> -->")) {
+            body = whole.replaceFirst("<tv", "$comment\n<tv").substringBefore("Show 3 and").toByteArray()
+            assertTrue((failure() as EpgRepository.IncompleteGuideException).unclosed)
+            assertTrue((3..27).all { "Show $it" in titles("plain") })
+            assertEquals("the good copy", cache.readText())
+        }
+    }
+
     /** A guide of this size used to be compared only in part, and the rest was written again with every sync. */
     @Test
     fun `a large guide that did not change writes nothing, and one change in it writes one programme`() = runBlocking {
