@@ -32,7 +32,6 @@ import tv.own.owntv.core.epg.EpgMatcher
 import tv.own.owntv.core.database.entity.EpgProgrammeEntity
 import tv.own.owntv.core.database.entity.SourceEntity
 import tv.own.owntv.core.database.entity.computeContentHash
-import tv.own.owntv.core.database.entity.programmeContentHash
 import tv.own.owntv.core.database.entity.withDetails
 import tv.own.owntv.core.epg.FeedDedupe
 import tv.own.owntv.core.epg.GuideIdVariants
@@ -462,14 +461,15 @@ class EpgRepository(
                                     if (channelBuffer.size >= CHANNEL_CHUNK) storeChannels()
                                 }
                             },
-                            onProgramme = { channelId, startMs, stopMs, title, desc, details ->
-                                val key = channelId.trim().lowercase()
-                                for (target in GuideIdVariants.targets(key, needed, variants, channels)) {
+                            onProgramme = { programme ->
+                                val startMs = programme.startMs
+                                val stopMs = programme.stopMs
+                                for (target in GuideIdVariants.targets(programme.channelKey, needed, variants, channels)) {
                                     if (stopMs <= pastCutoffFor(target) || startMs >= to ||
-                                        !feedDedupe.accept(target, startMs, stopMs, title)
+                                        !feedDedupe.accept(target, startMs, stopMs, programme.titleHash)
                                     ) continue
                                     channelsWithProgrammes.add(target)
-                                    val hash = programmeContentHash(title, desc, stopMs, details)
+                                    val hash = programme.contentHash
                                     val rowId = hashTracker.observe(target, startMs, hash)
                                     if (rowId == ProgrammeHashTracker.UNCHANGED) {
                                         skipped++
@@ -483,15 +483,10 @@ class EpgRepository(
                                                 epgChannelId = target,
                                                 startMs = startMs,
                                                 stopMs = stopMs,
-                                                title = title,
-                                                description = desc,
+                                                title = programme.title,
+                                                description = programme.description,
                                                 contentHash = hash,
-                                                categories = details.categories,
-                                                year = details.year,
-                                                rating = details.rating,
-                                                lengthMin = details.lengthMin,
-                                                episode = details.episode,
-                                            ),
+                                            ).withDetails(programme.details),
                                         )
                                     }
                                     processedCount++
@@ -864,11 +859,10 @@ class EpgRepository(
                         XmltvParser.parse(
                             input,
                             onChannel = { id, _, _ -> listed += id.trim().lowercase() },
-                            onProgramme = { channelId, startMs, stopMs, title, desc, details ->
-                                val key = channelId.trim().lowercase()
-                                for (target in GuideIdVariants.targets(key, keys, variants, listed)) {
-                                    if (stopMs <= pastCutoffFor(target) || startMs >= to || !feedDedupe.accept(target, startMs, stopMs, title)) continue
-                                    stash.add(EpgProgrammeEntity(sourceId = storeId, epgChannelId = target, startMs = startMs, stopMs = stopMs, title = title, description = desc).withDetails(details))
+                            onProgramme = { p ->
+                                for (target in GuideIdVariants.targets(p.channelKey, keys, variants, listed)) {
+                                    if (p.stopMs <= pastCutoffFor(target) || p.startMs >= to || !feedDedupe.accept(target, p.startMs, p.stopMs, p.titleHash)) continue
+                                    stash.add(EpgProgrammeEntity(sourceId = storeId, epgChannelId = target, startMs = p.startMs, stopMs = p.stopMs, title = p.title, description = p.description).withDetails(p.details))
                                 }
                             },
                             channelFilter = keys + variants.keys,

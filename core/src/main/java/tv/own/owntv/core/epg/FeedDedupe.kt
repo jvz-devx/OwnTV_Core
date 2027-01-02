@@ -26,10 +26,9 @@ class FeedDedupe {
 
     private val byChannel = HashMap<String, Slots>()
 
-    /** True when this programme is new for [channelKey]; false for a copy of one already accepted. */
-    fun accept(channelKey: String, startMs: Long, stopMs: Long, title: String): Boolean {
+    /** True when this programme is new for [channelKey]; false for a copy of one already accepted. [hash] is the [TextHash] of its title. */
+    fun accept(channelKey: String, startMs: Long, stopMs: Long, hash: Long): Boolean {
         val slots = byChannel.getOrPut(channelKey) { Slots() }
-        val hash = TextHash.of(title)
         var numbers = slots.numbers
         // Feeds list a channel in order of time, so nearly always there is nothing to compare with.
         if (startMs < slots.latestStop) {

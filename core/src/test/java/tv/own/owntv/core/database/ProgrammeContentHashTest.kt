@@ -14,7 +14,7 @@ class ProgrammeContentHashTest {
         for (text in texts) for (number in listOf(null, 0, 1984, -1)) for (stop in listOf(0L, 1_767_225_600_000L, Long.MAX_VALUE)) {
             assertEquals(
                 Objects.hash("Title", text, stop, text, number, "FSK 12", number, text),
-                programmeContentHash("Title", text, stop, EpgDetails(text, number, "FSK 12", number, text)),
+                programmeContentHash("Title".hashCode(), text.hashCode(), stop, EpgDetails(text, number, "FSK 12", number, text)),
             )
         }
     }

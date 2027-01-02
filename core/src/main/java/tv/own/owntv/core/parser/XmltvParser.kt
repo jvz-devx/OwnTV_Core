@@ -41,28 +41,90 @@ object XmltvParser {
 
     /**
      * Parse an XMLTV stream. [onChannel] gets (id, displayName, iconUrl — the feed's `<icon src>`
-     * channel logo, null when absent or not an http(s) URL); [onProgramme] gets
-     * (channelId, startMs, stopMs, title, description, details — the optional [EpgDetails]). If
+     * channel logo, null when absent or not an http(s) URL); [onProgramme] gets an [XmltvProgramme] that
+     * is only valid until it returns. If
      * [channelFilter] is present, programmes whose normalized channel id is not in the set are skipped
      * before child parsing. Gzip and XZ are detected from the magic bytes.
      */
     suspend fun parse(
         input: InputStream,
         onChannel: suspend (id: String, displayName: String?, iconUrl: String?) -> Unit,
-        onProgramme: suspend (channelId: String, startMs: Long, stopMs: Long, title: String, description: String?, details: EpgDetails) -> Unit,
+        onProgramme: suspend (XmltvProgramme) -> Unit,
         channelFilter: Set<String>? = null,
+    ): Feed = parse(input, onChannel, onProgramme, channelFilter, leniently = false)
+
+    /** [leniently] = all of it through the lenient parser, for a test to compare with. */
+    internal suspend fun parse(
+        input: InputStream,
+        onChannel: suspend (id: String, displayName: String?, iconUrl: String?) -> Unit,
+        onProgramme: suspend (XmltvProgramme) -> Unit,
+        channelFilter: Set<String>?,
+        leniently: Boolean,
     ): Feed {
         val startedAt = SystemClock.elapsedRealtime()
         var lastLogAt = startedAt
-        var lastParseOrReadMs = 0L
-        var lastCallbackMs = 0L
         var channels = 0
         var programmes = 0
         val normalizedFilter = channelFilter?.mapTo(HashSet(channelFilter.size)) { it.trim().lowercase() }
         val seenChannelIds = HashSet<String>()
         val metrics = ParseMetrics()
         val ctx = currentCoroutineContext()
-        val stream = TailStream(maybeDecompress(input))
+        val feed = maybeDecompress(input)
+
+        fun logProgress() {
+            val items = channels + programmes + metrics.skippedProgrammes + metrics.duplicateChannelsSkipped
+            if (items == 0 || items % STREAM_LOG_ITEM_STEP != 0) return
+            val now = SystemClock.elapsedRealtime()
+            Log.d(
+                TAG,
+                "parse progress items=$items channels=$channels programmes=$programmes skipped=${metrics.skippedProgrammes} " +
+                    "duplicateChannelsSkipped=${metrics.duplicateChannelsSkipped} " +
+                    "channelFilterHit=${metrics.channelFilterHit} channelFilterMiss=${metrics.channelFilterMiss} " +
+                    "programmeFilterHit=${metrics.programmeFilterHit} programmeFilterMiss=${metrics.programmeFilterMiss} " +
+                    "deltaMs=${now - lastLogAt} " +
+                    "totalMs=${now - startedAt}",
+            )
+            lastLogAt = now
+        }
+        Log.d(TAG, "parse start channelFilterSize=${normalizedFilter?.size ?: 0}")
+
+        // First the quick way, as far as the feed is well-formed: most are, to the end.
+        val scanner = XmltvScanner(feed)
+        val opened = try {
+            !leniently && scanner.open()
+        } catch (e: IOException) {
+            // The lenient parser wraps what goes wrong before it knows the encoding, and callers go by that.
+            throw if (e is GuideTooLargeException || scanner.encodingKnown) e else XmlPullParserException("Invalid stream: $e", null, e)
+        }
+        while (opened) {
+            ctx.ensureActive()
+            when (scanner.next(normalizedFilter, seenChannelIds)) {
+                XmltvScanner.Found.CHANNEL -> if (scanner.channelId.isNotBlank()) {
+                    metrics.countChannel(scanner.channelId, normalizedFilter)
+                    onChannel(scanner.channelId, scanner.displayName, scanner.iconUrl)
+                    channels++
+                }
+                XmltvScanner.Found.CHANNEL_AGAIN -> metrics.duplicateChannelsSkipped++
+                XmltvScanner.Found.PROGRAMME -> {
+                    if (normalizedFilter != null) metrics.programmeFilterHit++
+                    onProgramme(scanner.programme)
+                    programmes++
+                }
+                XmltvScanner.Found.PROGRAMME_UNWANTED -> {
+                    metrics.skippedProgrammes++
+                    metrics.programmeFilterMiss++
+                }
+                XmltvScanner.Found.PROGRAMME_UNUSABLE -> {
+                    if (normalizedFilter != null) metrics.programmeFilterHit++
+                    metrics.programmesDropped++
+                }
+                XmltvScanner.Found.REST -> break
+            }
+            logProgress()
+        }
+
+        // Then the rest, from the first thing that is not: for most feeds that is the closing tag.
+        val stream = TailStream(if (leniently) feed else scanner.rest())
         val parser = Xml.newPullParser()
         parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)
         // Relaxed mode: real-world XMLTV feeds are frequently malformed (mismatched/unclosed tags, stray or
@@ -75,8 +137,6 @@ object XmltvParser {
             // It already reads the first bytes to find the encoding, and wraps whatever goes wrong there.
             throw e.detail as? GuideTooLargeException ?: e
         }
-        Log.d(TAG, "parse start channelFilterSize=${normalizedFilter?.size ?: 0}")
-
         var event = parser.eventType
         var rootClosed = false
         while (event != XmlPullParser.END_DOCUMENT) {
@@ -88,26 +148,7 @@ object XmltvParser {
                     "channel" -> if (readChannel(parser, onChannel, metrics, normalizedFilter, seenChannelIds)) channels++
                     "programme" -> if (readProgramme(parser, onProgramme, metrics, normalizedFilter)) programmes++
                 }
-                val items = channels + programmes + metrics.skippedProgrammes + metrics.duplicateChannelsSkipped
-                if (items > 0 && items % STREAM_LOG_ITEM_STEP == 0) {
-                    val now = SystemClock.elapsedRealtime()
-                    val parseOrReadDelta = metrics.parseOrReadMs - lastParseOrReadMs
-                    val callbackDelta = metrics.callbackMs - lastCallbackMs
-                    Log.d(
-                        TAG,
-                        "parse progress items=$items channels=$channels programmes=$programmes skipped=${metrics.skippedProgrammes} " +
-                            "duplicateChannelsSkipped=${metrics.duplicateChannelsSkipped} " +
-                            "channelFilterHit=${metrics.channelFilterHit} channelFilterMiss=${metrics.channelFilterMiss} " +
-                            "programmeFilterHit=${metrics.programmeFilterHit} programmeFilterMiss=${metrics.programmeFilterMiss} " +
-                            "deltaMs=${now - lastLogAt} " +
-                            "parseOrReadMs=$parseOrReadDelta callbackMs=$callbackDelta " +
-                            "totalParseOrReadMs=${metrics.parseOrReadMs} totalCallbackMs=${metrics.callbackMs} " +
-                            "totalMs=${now - startedAt}",
-                    )
-                    lastLogAt = now
-                    lastParseOrReadMs = metrics.parseOrReadMs
-                    lastCallbackMs = metrics.callbackMs
-                }
+                logProgress()
             }
             ctx.ensureActive()
             event = try {
@@ -129,8 +170,7 @@ object XmltvParser {
                 "duplicateChannelsSkipped=${metrics.duplicateChannelsSkipped} " +
                 "channelFilterHit=${metrics.channelFilterHit} channelFilterMiss=${metrics.channelFilterMiss} " +
                 "programmeFilterHit=${metrics.programmeFilterHit} programmeFilterMiss=${metrics.programmeFilterMiss} " +
-                "parseOrReadMs=${metrics.parseOrReadMs} " +
-                "callbackMs=${metrics.callbackMs} totalMs=${SystemClock.elapsedRealtime() - startedAt}",
+                "totalMs=${SystemClock.elapsedRealtime() - startedAt}",
         )
         return Feed(
             complete = rootClosed || stream.endsWithRoot(),
@@ -140,7 +180,7 @@ object XmltvParser {
     }
 
     /**
-     * Remembers the last bytes of the unpacked feed. The end is judged on the text as well as on the
+     * Remembers the last bytes the parser was given. The end is judged on the text as well as on the
      * parser's events, because one unclosed tag anywhere makes the relaxed parser swallow the `</tv>` that
      * did come.
      */
@@ -200,7 +240,6 @@ object XmltvParser {
         channelFilter: Set<String>?,
         seenChannelIds: MutableSet<String>,
     ): Boolean {
-        val parseStart = SystemClock.elapsedRealtime()
         val ctx = currentCoroutineContext()
         val startDepth = parser.depth
         val id = parser.getAttributeValue(null, "id").orEmpty()
@@ -208,7 +247,6 @@ object XmltvParser {
         val trackedKey = key.isNotEmpty()
         if (trackedKey && !seenChannelIds.add(key)) {
             skipElement(parser, startDepth)
-            metrics.parseOrReadMs += SystemClock.elapsedRealtime() - parseStart
             metrics.duplicateChannelsSkipped++
             return false
         }
@@ -240,24 +278,11 @@ object XmltvParser {
             if (trackedKey) seenChannelIds.remove(key)
             recoverElement(parser, startDepth)
             Log.w(TAG, "Skipping malformed <channel> element", e)
-            metrics.parseOrReadMs += SystemClock.elapsedRealtime() - parseStart
             return false
         }
-        metrics.parseOrReadMs += SystemClock.elapsedRealtime() - parseStart
         if (id.isNotBlank()) {
-            if (channelFilter != null) {
-                if (key in channelFilter) {
-                    metrics.channelFilterHit++
-                } else {
-                    metrics.channelFilterMiss++
-                }
-            }
-            val callbackStart = SystemClock.elapsedRealtime()
-            try {
-                onChannel(id, displayName, iconUrl)
-            } finally {
-                metrics.callbackMs += SystemClock.elapsedRealtime() - callbackStart
-            }
+            metrics.countChannel(id, channelFilter)
+            onChannel(id, displayName, iconUrl)
             return true
         }
         return false
@@ -265,11 +290,10 @@ object XmltvParser {
 
     private suspend fun readProgramme(
         parser: XmlPullParser,
-        onProgramme: suspend (String, Long, Long, String, String?, EpgDetails) -> Unit,
+        onProgramme: suspend (XmltvProgramme) -> Unit,
         metrics: ParseMetrics,
         channelFilter: Set<String>?,
     ): Boolean {
-        val parseStart = SystemClock.elapsedRealtime()
         val ctx = currentCoroutineContext()
         val startDepth = parser.depth
         val channelId = parser.getAttributeValue(null, "channel").orEmpty()
@@ -277,7 +301,6 @@ object XmltvParser {
             val normalizedChannelId = channelId.trim().lowercase()
             if (normalizedChannelId !in channelFilter) {
                 skipElement(parser, startDepth)
-                metrics.parseOrReadMs += SystemClock.elapsedRealtime() - parseStart
                 metrics.skippedProgrammes++
                 metrics.programmeFilterMiss++
                 return false
@@ -290,7 +313,7 @@ object XmltvParser {
         var desc: String? = null
         // The details line. Created only when a programme has an element other than title/desc:
         // most feeds carry none, and the guide reader must stay as fast for them as before.
-        var details: DetailReader? = null
+        var details: XmltvDetailReader? = null
         try {
             while (true) {
                 ctx.ensureActive()
@@ -298,7 +321,7 @@ object XmltvParser {
                     XmlPullParser.START_TAG -> when (parser.name) {
                         "title" -> if (title.isBlank()) title = readText(parser).trim()
                         "desc" -> if (desc == null) desc = EpgText.clean(readText(parser))
-                        else -> (details ?: DetailReader().also { details = it }).start(parser)
+                        else -> (details ?: XmltvDetailReader().also { details = it }).start(parser.name, { parser.getAttributeValue(null, it) }) { readText(parser) }
                     }
                     XmlPullParser.END_TAG -> when (parser.name) {
                         "programme" -> break
@@ -319,67 +342,15 @@ object XmltvParser {
             metrics.programmesDropped++
             recoverElement(parser, startDepth)
             Log.w(TAG, "Skipping malformed <programme> element", e)
-            metrics.parseOrReadMs += SystemClock.elapsedRealtime() - parseStart
             return false
         }
-        metrics.parseOrReadMs += SystemClock.elapsedRealtime() - parseStart
         if (channelId.isNotBlank() && startMs > 0 && stopMs > startMs) {
-            val callbackStart = SystemClock.elapsedRealtime()
-            try {
-                onProgramme(channelId, startMs, stopMs, title.ifBlank { "—" }, desc, details?.result() ?: EpgDetails.NONE)
-            } finally {
-                metrics.callbackMs += SystemClock.elapsedRealtime() - callbackStart
-            }
+            onProgramme(TextProgramme(channelId.trim().lowercase(), startMs, stopMs, title.ifBlank { "—" }, desc, details?.result() ?: EpgDetails.NONE))
             return true
         }
         metrics.programmesDropped++
         return false
     }
-
-    /** Collects one programme's optional details; each field keeps the first value the feed gives. */
-    private class DetailReader {
-        private var categories: ArrayList<String>? = null
-        private var year: Int? = null
-        private var rating: String? = null
-        private var ratingSystem: String? = null
-        var inRating = false
-        private var lengthMin: Int? = null
-        private var episode: String? = null
-
-        suspend fun start(parser: XmlPullParser) {
-            when (parser.name) {
-                "category" -> {
-                    val list = categories ?: ArrayList<String>(2).also { categories = it }
-                    if (list.size < EpgDetails.MAX_CATEGORIES * 2) list.add(readText(parser))
-                }
-                "date" -> if (year == null) year = XmltvDetailRules.year(readText(parser))
-                "rating" -> if (rating == null) {
-                    inRating = true
-                    ratingSystem = parser.getAttributeValue(null, "system")
-                }
-                // <value> also sits inside <star-rating>; only the age rating's is wanted.
-                "value" -> if (inRating && rating == null) rating = XmltvDetailRules.rating(ratingSystem, readText(parser))
-                "length" -> if (lengthMin == null) {
-                    val units = parser.getAttributeValue(null, "units")
-                    lengthMin = XmltvDetailRules.lengthMinutes(readText(parser), units)
-                }
-                "episode-num" -> {
-                    val system = parser.getAttributeValue(null, "system")
-                    val parsed = XmltvDetailRules.episode(system, readText(parser))
-                    // xmltv_ns is normalised ("S1 E3"), so it wins over a broadcaster's own form.
-                    if (parsed != null && (episode == null || system.equals("xmltv_ns", true))) episode = parsed
-                }
-            }
-        }
-
-        fun result(): EpgDetails =
-            if (categories == null && year == null && rating == null && lengthMin == null && episode == null) {
-                EpgDetails.NONE
-            } else {
-                EpgDetails(categories?.let(XmltvDetailRules::categories), year, rating, lengthMin, episode)
-            }
-    }
-
 
     private suspend fun skipElement(parser: XmlPullParser, startDepth: Int) {
         val ctx = currentCoroutineContext()
@@ -476,8 +447,6 @@ object XmltvParser {
     }
 
     private data class ParseMetrics(
-        var parseOrReadMs: Long = 0L,
-        var callbackMs: Long = 0L,
         var skippedProgrammes: Int = 0,
         /** Wanted, but malformed, cut off or without usable times. */
         var programmesDropped: Int = 0,
@@ -486,5 +455,10 @@ object XmltvParser {
         var programmeFilterHit: Int = 0,
         var programmeFilterMiss: Int = 0,
         var duplicateChannelsSkipped: Int = 0,
-    )
+    ) {
+        fun countChannel(id: String, filter: Set<String>?) {
+            if (filter == null) return
+            if (id.trim().lowercase() in filter) channelFilterHit++ else channelFilterMiss++
+        }
+    }
 }

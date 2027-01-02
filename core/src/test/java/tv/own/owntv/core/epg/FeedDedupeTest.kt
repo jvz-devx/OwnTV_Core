@@ -4,10 +4,13 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import tv.own.owntv.core.util.TextHash
 
 class FeedDedupeTest {
 
     private val min = 60_000L
+
+    private fun FeedDedupe.accept(channel: String, startMs: Long, stopMs: Long, title: String) = accept(channel, startMs, stopMs, TextHash.of(title))
 
     @Test fun `the case-variant copy of a programme is dropped, the first kept`() {
         val d = FeedDedupe()

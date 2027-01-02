@@ -47,15 +47,56 @@ fun parseXmltvTime(raw: String?): Long {
         offsetSecs = (offHours * 3600L + offMinutes * 60L) * (if (t[14] == '-') -1 else 1)
     }
 
+    // An offset states how far local time is ahead of UTC, so UTC is local minus the offset.
+    return epochMillis(year, month, day, hour * 3600L + minute * 60L + second - offsetSecs)
+}
+
+/**
+ * [parseXmltvTime] of ASCII `bytes[from, to)` when that is one of the two usual forms, `20260725143000` or
+ * `20260725143000 +0200`; [NO_TIME] for any other, which may still be a time.
+ */
+internal fun xmltvTime(bytes: ByteArray, from: Int, to: Int): Long {
+    fun digits(at: Int, length: Int): Int {
+        var value = 0
+        for (i in from + at until from + at + length) {
+            val digit = bytes[i] - '0'.code
+            if (digit < 0 || digit > 9) return Int.MIN_VALUE
+            value = value * 10 + digit
+        }
+        return value
+    }
+    var offsetSecs = 0L
+    if (to - from == 20) {
+        val sign = bytes[from + 15].toInt()
+        if (bytes[from + 14].toInt() != ' '.code || sign != '+'.code && sign != '-'.code) return NO_TIME
+        val hours = digits(16, 2)
+        val minutes = digits(18, 2)
+        if (hours < 0 || minutes < 0) return NO_TIME
+        offsetSecs = (hours * 3600L + minutes * 60L) * (if (sign == '-'.code) -1 else 1)
+    } else if (to - from != 14) {
+        return NO_TIME
+    }
+    val year = digits(0, 4)
+    val month = digits(4, 2)
+    val day = digits(6, 2)
+    val hour = digits(8, 2)
+    val minute = digits(10, 2)
+    val second = digits(12, 2)
+    if (year < 0 || month < 0 || day < 0 || hour < 0 || minute < 0 || second < 0) return NO_TIME
+    return epochMillis(year, month, day, hour * 3600L + minute * 60L + second - offsetSecs)
+}
+
+/** What [xmltvTime] says of anything but the two usual forms. */
+internal const val NO_TIME = Long.MIN_VALUE
+
+private fun epochMillis(year: Int, month: Int, day: Int, seconds: Long): Long {
     // Lenient month rollover, as SimpleDateFormat did: month 13 of 2026 is month 1 of 2027.
     val monthIndex = month - 1
     val civilYear = year + Math.floorDiv(monthIndex, 12)
     val civilMonth = Math.floorMod(monthIndex, 12) + 1
     // Day/hour/minute/second overflow rolls over naturally: they are added, not validated.
     val days = daysFromCivil(civilYear, civilMonth) + (day - 1)
-    val secondsOfDay = hour * 3600L + minute * 60L + second
-    // An offset states how far local time is ahead of UTC, so UTC is local minus the offset.
-    return (days * 86_400L + secondsOfDay - offsetSecs) * 1000L
+    return (days * 86_400L + seconds) * 1000L
 }
 
 /** Reads [length] digits at [start] as a non-negative Int, or null if any character isn't a digit. */

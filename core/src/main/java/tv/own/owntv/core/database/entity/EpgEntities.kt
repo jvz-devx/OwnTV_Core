@@ -133,15 +133,16 @@ data class EpgProgrammeTitle(val id: Long, val title: String)
 
 // The details are part of the hash, so a feed that starts sending them (or the first sync after v47)
 // rewrites the rows instead of skipping them as unchanged.
-fun EpgProgrammeEntity.computeContentHash(): Int = programmeContentHash(title, description, stopMs, details)
+fun EpgProgrammeEntity.computeContentHash(): Int = programmeContentHash(title.hashCode(), description.hashCode(), stopMs, details)
 
 /**
  * `Objects.hash` of these fields written out, without its array and boxes: a guide sync asks for it once for
- * every programme of the feed, and most of those are unchanged and need no row at all.
+ * every programme of the feed, and most of those are unchanged and need no row at all. The two texts come as their
+ * [String.hashCode] (0 for none), because the guide reader has that without making the text.
  */
-fun programmeContentHash(title: String, description: String?, stopMs: Long, details: EpgDetails): Int {
-    var hash = 31 + title.hashCode()
-    hash = 31 * hash + description.hashCode()
+fun programmeContentHash(titleHash: Int, descriptionHash: Int, stopMs: Long, details: EpgDetails): Int {
+    var hash = 31 + titleHash
+    hash = 31 * hash + descriptionHash
     hash = 31 * hash + stopMs.hashCode()
     hash = 31 * hash + details.categories.hashCode()
     hash = 31 * hash + (details.year ?: 0)

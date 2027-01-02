@@ -28,7 +28,7 @@ class XmltvOutOfMemoryTest {
         }
         var channels = 0
         val failure = runCatching {
-            XmltvParser.parse(input, onChannel = { _, _, _ -> channels++ }, onProgramme = { _, _, _, _, _, _ -> })
+            XmltvParser.parse(input, onChannel = { _, _, _ -> channels++ }, onProgramme = {})
         }.exceptionOrNull()
         channels to failure
     }
