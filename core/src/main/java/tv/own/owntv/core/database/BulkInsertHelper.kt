@@ -11,6 +11,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import tv.own.owntv.core.database.entity.MovieEntity
 
 class BulkInsertHelper(
     private val db: OwnTVDatabase,
@@ -186,6 +187,11 @@ class BulkInsertHelper(
             }
         }
     }
+
+    private val movieUpdates = MovieUpdateWriter(db)
+
+    /** Write films that are stored already — see [MovieUpdateWriter]. */
+    suspend fun updateMovies(movies: List<MovieEntity>) = movieUpdates.update(movies)
 
     companion object {
         const val CHUNK = 5_000

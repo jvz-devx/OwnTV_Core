@@ -6,7 +6,8 @@ package tv.own.owntv.core.util
  * two different names in a list of 200,000 get the same number is about one in a billion.
  */
 internal object TextHash {
-    private const val START = -0x340d631b7bdddcdbL
+    /** The hash of no text yet, to [add] to. */
+    const val START = -0x340d631b7bdddcdbL
     private const val FACTOR = -0x61c8864680b583ebL
 
     /** Never 0, so a table can use 0 for a free place. */
@@ -24,10 +25,13 @@ internal object TextHash {
         return h
     }
 
-    private fun add(hash: Long, char: Char): Long {
-        val h = (hash xor char.code.toLong()) * FACTOR
+    private fun add(hash: Long, char: Char): Long = add(hash, char.code)
+
+    /** One UTF-16 unit more, for text that is read as bytes. */
+    fun add(hash: Long, char: Int): Long {
+        val h = (hash xor char.toLong()) * FACTOR
         return h xor (h ushr 32)
     }
 
-    private fun finish(hash: Long): Long = if (hash == 0L) 1L else hash
+    fun finish(hash: Long): Long = if (hash == 0L) 1L else hash
 }

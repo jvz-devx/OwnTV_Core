@@ -259,6 +259,68 @@ class EpgSyncStoredGuideTest {
         assertEquals(listOf("a while ago", "on now", "next"), titles("plain"))
     }
 
+    /** Ids and times that do not fit the small numbers they are normally kept as. */
+    @Test
+    fun `stored rows far apart are compared like any other`() {
+        runBlocking {
+            db.epgDao().upsertProgrammes(
+                listOf(
+                    stored("plain", 4, 5, "far id").copy(id = 9_000_000_000_000),
+                    stored("plain", 5, 6, "half a second off").copy(startMs = now + 5 * hour + 500),
+                    stored("plain", 7, 8, "low id").copy(id = -5_000_000_000),
+                ),
+            )
+        }
+        body = feed(programme("plain", 1, 2, "next"), programme("plain", 4, 5, "far id, renamed"), programme("plain", 5, 6, "on the second"), programme("plain", 7, 8, "low id, renamed"), programme("plain", 7, 8, "another at seven")).toByteArray()
+        refresh()
+        assertEquals(listOf("a while ago", "on now", "next", "far id, renamed", "on the second", "low id, renamed"), titles("plain"))
+        val ids = runBlocking { db.useReaderConnection { c -> c.usePrepared("SELECT id FROM epg_programmes WHERE title LIKE '%renamed' ORDER BY id") { s -> buildList { while (s.step()) add(s.getLong(0)) } } } }
+        assertEquals(listOf(-5_000_000_000, 9_000_000_000_000), ids)
+    }
+
+    @Test
+    fun `a cut feed with a closing tag in a comment before it removes nothing`() {
+        runBlocking { db.epgDao().upsertProgrammes((3..27).map { stored("plain", it, it + 1, "Show $it") }) }
+        val whole = feed(*(1..27).map { programme("plain", it, it + 1, "Show $it" + " and more".repeat(20)) }.toTypedArray())
+        for (comment in listOf("<!-- template: <tv><programme/></tv> -->", "<?by </tv>?>", "<!-- <tv/> -->")) {
+            body = whole.replaceFirst("<tv", "$comment\n<tv").substringBefore("Show 3 and").toByteArray()
+            assertTrue((failure() as EpgRepository.IncompleteGuideException).unclosed)
+            assertTrue((3..27).all { "Show $it" in titles("plain") })
+            assertEquals("the good copy", cache.readText())
+        }
+    }
+
+    /** A guide of this size used to be compared only in part, and the rest was written again with every sync. */
+    @Test
+    fun `a large guide that did not change writes nothing, and one change in it writes one programme`() = runBlocking {
+        val ids = (0 until 4_200).map { "big$it" }
+        ids.chunked(500).forEach { some -> db.channelDao().insertAll(some.map { channel(it, catchup = false) }) }
+        val format = SimpleDateFormat("yyyyMMddHHmmss", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
+        val times = (0..100).map { format.format(Date(now + it * 600_000L)) }
+        // Zipped as it is made: 42 MB of text is a lot for a test.
+        fun guide(last: String) = ByteArrayOutputStream().also { zipped ->
+            GZIPOutputStream(zipped).bufferedWriter().use { out ->
+                out.append("<tv>")
+                for (id in ids) for (i in 0 until 100) {
+                    out.append("<programme start=\"").append(times[i]).append("\" stop=\"").append(times[i + 1]).append("\" channel=\"").append(id).append("\"><title>")
+                    out.append(if (i == 99 && id == ids.last()) last else "t").append("</title></programme>")
+                }
+                out.append("</tv>")
+            }
+        }.toByteArray()
+        suspend fun rowIds() = db.useReaderConnection { c ->
+            c.usePrepared("SELECT count(*), sum(id) FROM epg_programmes WHERE epgChannelId LIKE 'big%'") { it.step(); it.getLong(0) to it.getLong(1) }
+        }
+        body = guide("as it was")
+        assertEquals(420_000, refresh())
+        val before = rowIds()
+        assertEquals(0, refresh())
+        body = guide("moved")
+        assertEquals(1, refresh())
+        assertEquals(listOf("moved"), titles(ids.last()).takeLast(1))
+        assertEquals(before, rowIds())
+    }
+
     @Test
     fun `a count on screen follows what is removed`() = runBlocking {
         val counts = MutableStateFlow(0)

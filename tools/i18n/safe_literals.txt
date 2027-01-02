@@ -322,60 +322,31 @@
 1	technical	core/src/main/java/tv/own/owntv/core/brand/AppRestartActivity.kt	component
 1	technical	core/src/main/java/tv/own/owntv/core/brand/AppRestartActivity.kt	pid
 7	empty	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	\0
-1	regex	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	(?i)(?:\\b5[._ ]1\\b|\\bDDP?\\s*5[._ ]1\\b|\\bAC-?3\\s*5[._ ]1\\b)
-1	regex	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	(?i)(?:\\b7[._ ]1\\b|\\bDDP?\\s*7[._ ]1\\b)
-1	regex	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	(?i)[|\\[({]\\s*($LANGUAGE_CODES)\\s*[|\\])}]
-1	regex	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	(?i)\\b(?:(?:DOLBY\\s*)?ATMOS|DDP?\\s*[57][._ ]1|AC-?3\\s*5[._ ]1|[257][._ ]0|[57][._ ]1)\\b
-1	regex	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	(?i)\\b(?:4K|UHD|2160P|3840P)\\b
-1	regex	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	(?i)\\b(?:8K|4K|UHD|2160P|3840P|FHD|1080P|HD|720P|SD)\\b
-1	regex	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	(?i)\\b(?:DOLBY\\s*)?ATMOS\\b
-1	regex	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	(?i)\\b(?:DOLBY\\s*VISION|DOVI|DV)\\b
-1	regex	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	(?i)\\b(?:DOLBY\\s*VISION|DOVI|DV|HDR10\\+?|HDR)\\b
-1	regex	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	(?i)\\b(?:FHD|1080P)\\b
-1	regex	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	(?i)\\b(?:HD|720P)\\b
-1	regex	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	(?i)\\b2[._ ]0\\b
-1	regex	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	(?i)\\b8K\\b
-1	regex	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	(?i)\\bHDR10\\+(?!\\w)
-1	regex	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	(?i)\\bHDR10\\b
-1	regex	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	(?i)\\bHDR\\b
-1	regex	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	(?i)\\bSD\\b
-2	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	1080P
-1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	2 0
-1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	2.0
-2	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	2160P
-1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	2_0
-2	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	3840P
-2	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	4K
-1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	5 0
-1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	5 1
-1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	5.0
-1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	5.1
-1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	5_0
-1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	5_1
-1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	7 0
-1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	7 1
-1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	7.0
-1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	7.1
-2	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	720P
-1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	7_0
-1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	7_1
-2	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	8K
+1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	1080P
+1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	2160P
+1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	3840P
+1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	4K
+1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	720P
+1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	8K
+1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	8K|4K|UHD|2160P|3840P|FHD|1080P|HD|720P|SD
+1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	AC-3
+1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	AC3
 1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	ATMOS
+1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	DD
+1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	DDP
 1	regex	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	DE|EN|FR|ES|PT|AR|NL|PL|TR|RU|BG|ZH|HR|CS|DA|ET|FI|EL|HE|HI|HU|ID|JA|KO|LV|LT|MS|NO|FA|RO|SR|SK|SL|SV|TH|UK|VI
 2	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	DOLBY
-2	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	DOVI
-2	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	DV
+1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	DOVI|DV
 1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	Dolby Atmos
 1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	Dolby Vision
-2	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	FHD
-2	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	HD
-3	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	HDR
-2	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	HDR10
-3	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	HDR10+
-2	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	SD
-2	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	UHD
-1	regex	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	\\s($LANGUAGE_CODES)\\s*$
-1	regex	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	^\\s*($LANGUAGE_CODES)(?=\\s*[|:_-])
+1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	FHD
+1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	HD
+2	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	HDR
+1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	HDR10
+2	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	HDR10+
+1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	HDR10+|HDR10|HDR
+1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	UHD
+1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	VISION
 1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	__unmatchable_${rawName.hashCode().toUInt().toString(16)}
 1	technical	core/src/main/java/tv/own/owntv/core/catalog/ProviderCatalogMetadata.kt	•
 1	log	core/src/main/java/tv/own/owntv/core/categorylock/CategoryRelock.kt	CategoryRelock
@@ -862,6 +833,41 @@
 1	room-schema	core/src/main/java/tv/own/owntv/core/database/Migration58To59.kt	trending_snapshots
 1	room-schema	core/src/main/java/tv/own/owntv/core/database/Migration58To59.kt	watch_history
 1	room-schema	core/src/main/java/tv/own/owntv/core/database/Migration58To59.kt	year
+1	sql	core/src/main/java/tv/own/owntv/core/database/MovieUpdateWriter.kt	((`${column.name}` IS NOT ?) << $i)
+1	sql	core/src/main/java/tv/own/owntv/core/database/MovieUpdateWriter.kt	DROP TRIGGER `$name`
+1	sql	core/src/main/java/tv/own/owntv/core/database/MovieUpdateWriter.kt	FROM `movies` WHERE `id` = ?
+1	sql	core/src/main/java/tv/own/owntv/core/database/MovieUpdateWriter.kt	SELECT
+1	sql	core/src/main/java/tv/own/owntv/core/database/MovieUpdateWriter.kt	SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND name IN ('${SEARCH_TRIGGER}_BEFORE_UPDATE', '${SEARCH_TRIGGER}_AFTER_UPDATE')
+1	sql	core/src/main/java/tv/own/owntv/core/database/MovieUpdateWriter.kt	UPDATE `movies` SET
+1	technical	core/src/main/java/tv/own/owntv/core/database/MovieUpdateWriter.kt	WHERE `id` = ?
+1	sql	core/src/main/java/tv/own/owntv/core/database/MovieUpdateWriter.kt	`${it.name}` = ?
+1	technical	core/src/main/java/tv/own/owntv/core/database/MovieUpdateWriter.kt	addedAt
+1	technical	core/src/main/java/tv/own/owntv/core/database/MovieUpdateWriter.kt	advertisedCapabilities
+1	technical	core/src/main/java/tv/own/owntv/core/database/MovieUpdateWriter.kt	backdropUrl
+1	technical	core/src/main/java/tv/own/owntv/core/database/MovieUpdateWriter.kt	canonicalTitle
+1	technical	core/src/main/java/tv/own/owntv/core/database/MovieUpdateWriter.kt	categoryId
+1	technical	core/src/main/java/tv/own/owntv/core/database/MovieUpdateWriter.kt	containerExt
+1	technical	core/src/main/java/tv/own/owntv/core/database/MovieUpdateWriter.kt	contentHash
+1	technical	core/src/main/java/tv/own/owntv/core/database/MovieUpdateWriter.kt	drmConfig
+1	technical	core/src/main/java/tv/own/owntv/core/database/MovieUpdateWriter.kt	durationSecs
+1	technical	core/src/main/java/tv/own/owntv/core/database/MovieUpdateWriter.kt	httpHeaders
+1	technical	core/src/main/java/tv/own/owntv/core/database/MovieUpdateWriter.kt	manifestType
+2	technical	core/src/main/java/tv/own/owntv/core/database/MovieUpdateWriter.kt	name
+1	technical	core/src/main/java/tv/own/owntv/core/database/MovieUpdateWriter.kt	nameKey
+1	technical	core/src/main/java/tv/own/owntv/core/database/MovieUpdateWriter.kt	parsedYear
+1	technical	core/src/main/java/tv/own/owntv/core/database/MovieUpdateWriter.kt	plot
+1	technical	core/src/main/java/tv/own/owntv/core/database/MovieUpdateWriter.kt	posterUrl
+1	technical	core/src/main/java/tv/own/owntv/core/database/MovieUpdateWriter.kt	providerLanguage
+1	technical	core/src/main/java/tv/own/owntv/core/database/MovieUpdateWriter.kt	qualityRank
+1	technical	core/src/main/java/tv/own/owntv/core/database/MovieUpdateWriter.kt	rating
+1	technical	core/src/main/java/tv/own/owntv/core/database/MovieUpdateWriter.kt	remoteId
+1	technical	core/src/main/java/tv/own/owntv/core/database/MovieUpdateWriter.kt	room_fts_content_sync_movies_fts
+1	technical	core/src/main/java/tv/own/owntv/core/database/MovieUpdateWriter.kt	sortOrder
+1	technical	core/src/main/java/tv/own/owntv/core/database/MovieUpdateWriter.kt	sourceId
+1	technical	core/src/main/java/tv/own/owntv/core/database/MovieUpdateWriter.kt	streamUrl
+1	technical	core/src/main/java/tv/own/owntv/core/database/MovieUpdateWriter.kt	titleSignature
+1	technical	core/src/main/java/tv/own/owntv/core/database/MovieUpdateWriter.kt	year
+1	technical	core/src/main/java/tv/own/owntv/core/database/MovieUpdateWriter.kt	|
 18	sql	core/src/main/java/tv/own/owntv/core/database/OwnTVDatabase.kt	)
 1	room-schema	core/src/main/java/tv/own/owntv/core/database/OwnTVDatabase.kt	,
 1	room-schema	core/src/main/java/tv/own/owntv/core/database/OwnTVDatabase.kt	?
@@ -1548,7 +1554,6 @@
 1	room-schema	core/src/main/java/tv/own/owntv/core/database/dao/EpgDao.kt	SELECT epgChannelId, displayName, normName, normId FROM epg_channels LIMIT :limit
 1	room-schema	core/src/main/java/tv/own/owntv/core/database/dao/EpgDao.kt	SELECT epgChannelId, iconUrl FROM epg_channels WHERE sourceId IN (:sourceIds) AND iconUrl IS NOT NULL AND iconUrl != ''
 1	sql	core/src/main/java/tv/own/owntv/core/database/dao/EpgDao.kt	SELECT id, description FROM epg_programmes WHERE id IN (:ids) AND description IS NOT NULL
-1	room-schema	core/src/main/java/tv/own/owntv/core/database/dao/EpgDao.kt	SELECT id, epgChannelId, startMs, contentHash FROM epg_programmes WHERE sourceId = :sourceId AND epgChannelId = :epgChannelId
 1	sql	core/src/main/java/tv/own/owntv/core/database/dao/EpgDao.kt	SELECT id, epgChannelId, startMs, stopMs, title, categories FROM epg_programmes
 4	sql	core/src/main/java/tv/own/owntv/core/database/dao/EpgDao.kt	SELECT id, sourceId, epgChannelId, startMs, stopMs, title, NULL AS description, 0 AS contentHash,
 1	sql	core/src/main/java/tv/own/owntv/core/database/dao/EpgDao.kt	SELECT id, title FROM epg_programmes WHERE startMs >= :start AND startMs < :end
@@ -2637,6 +2642,7 @@
 1	log	core/src/main/java/tv/own/owntv/core/epg/GuideMatches.kt	guide match ids=${ids.size} fromCache=${filled.size} toFetch=${fetch.size} feeds=$carrying
 1	log	core/src/main/java/tv/own/owntv/core/epg/GuideMatches.kt	guide re-sync not queued feed=$id
 1	protocol	core/src/main/java/tv/own/owntv/core/epg/GuideMatches.kt	match
+1	sql	core/src/main/java/tv/own/owntv/core/epg/StoredGuide.kt	SELECT epgChannelId, startMs, id, contentHash FROM epg_programmes WHERE sourceId = ? ORDER BY epgChannelId, startMs
 1	protocol	core/src/main/java/tv/own/owntv/core/files/AudioDetails.kt	"
 1	protocol	core/src/main/java/tv/own/owntv/core/files/AudioDetails.kt	1.0
 1	protocol	core/src/main/java/tv/own/owntv/core/files/AudioDetails.kt	3
@@ -3262,24 +3268,17 @@
 1	log	core/src/main/java/tv/own/owntv/core/metadata/ProviderMovieDetails.kt	ProviderMovieDetails
 1	log	core/src/main/java/tv/own/owntv/core/metadata/ProviderMovieDetails.kt	get_vod_info failed for film ${movie.id}: ${e.javaClass.simpleName}
 1	regex	core/src/main/java/tv/own/owntv/core/metadata/TitleMatchScorer.kt	\\s+
-11	empty	core/src/main/java/tv/own/owntv/core/metadata/TitleNormalizer.kt	\0
-1	technical	core/src/main/java/tv/own/owntv/core/metadata/TitleNormalizer.kt	(?:\\s*(?:e|ep|episode|x)\\s*\\d{1,4})?\\s*$
-1	regex	core/src/main/java/tv/own/owntv/core/metadata/TitleNormalizer.kt	(?i)[\\s\\-–—:._]*(?:(?:season|saison|temporada|staffel)\\s*\\d{1,2}|s\\d{1,2})
-1	regex	core/src/main/java/tv/own/owntv/core/metadata/TitleNormalizer.kt	(?i)\\b(4k|uhd|fhd|hd|sd|hevc|h\\.?265|h\\.?264|x265|x264|hdr10?\\+?|dolby|atmos|
-1	technical	core/src/main/java/tv/own/owntv/core/metadata/TitleNormalizer.kt	10bit|8bit|60fps|50fps|aac|e?ac3|dts|ddp?|[257]\\.1|hdtc|hdcam|camrip)\\b
+7	empty	core/src/main/java/tv/own/owntv/core/metadata/TitleNormalizer.kt	\0
+1	technical	core/src/main/java/tv/own/owntv/core/metadata/TitleNormalizer.kt	10BIT|8BIT|60FPS|50FPS|AAC|EAC3|AC3|DTS|DDP|DD|2.1|5.1|7.1|HDTC|HDCAM|CAMRIP
+1	technical	core/src/main/java/tv/own/owntv/core/metadata/TitleNormalizer.kt	4K|UHD|FHD|HD|SD|HEVC|H.265|H265|H.264|H264|X265|X264|HDR10+|HDR10|HDR1+|HDR1|DOLBY|ATMOS|
+1	technical	core/src/main/java/tv/own/owntv/core/metadata/TitleNormalizer.kt	BLURAY|BDRIP|DVDRIP|HDRIP|IMAX|EXTENDED|UNCUT|REMASTERED|VIP|
+1	technical	core/src/main/java/tv/own/owntv/core/metadata/TitleNormalizer.kt	CAM|TS|HDTS|TC|PREDVD|PRE-DVD
+1	technical	core/src/main/java/tv/own/owntv/core/metadata/TitleNormalizer.kt	E|EP|EPISODE|X
+1	technical	core/src/main/java/tv/own/owntv/core/metadata/TitleNormalizer.kt	FR|EN|DE|ES|PT|NL|PL|TR|AR|RU|LAT|SUB|DUB|MULTI
 1	technical	core/src/main/java/tv/own/owntv/core/metadata/TitleNormalizer.kt	HD SD FHD UHD HEVC VIP MULTI SUB DUB LAT
-1	regex	core/src/main/java/tv/own/owntv/core/metadata/TitleNormalizer.kt	[\\[(]?\\b(19\\d{2}|20\\d{2})\\b[\\])]?
-1	regex	core/src/main/java/tv/own/owntv/core/metadata/TitleNormalizer.kt	[\\[{(][^\\[\\]{}()]*[\\]})]
-1	regex	core/src/main/java/tv/own/owntv/core/metadata/TitleNormalizer.kt	[🇦-🇿]
-1	regex	core/src/main/java/tv/own/owntv/core/metadata/TitleNormalizer.kt	\\s+(?:FR|EN|DE|ES|PT|NL|PL|TR|AR|RU|LAT|SUB|DUB|MULTI)$
-1	regex	core/src/main/java/tv/own/owntv/core/metadata/TitleNormalizer.kt	\\s+[-–—]\\s+(?:CAM|TS|HDTS|TC|PRE-?DVD)$
-1	regex	core/src/main/java/tv/own/owntv/core/metadata/TitleNormalizer.kt	\\s{2,}
-1	regex	core/src/main/java/tv/own/owntv/core/metadata/TitleNormalizer.kt	^[\\s\\-–—|:._]+|[\\s\\-–—|:._]+$
-1	regex	core/src/main/java/tv/own/owntv/core/metadata/TitleNormalizer.kt	^\\s*([0-9A-Z][0-9A-Z+\\-]*(?:\\s+[0-9A-Z+\\-]+)*)\\s+[-–—]\\s+
-1	regex	core/src/main/java/tv/own/owntv/core/metadata/TitleNormalizer.kt	^\\s*([A-Z0-9+]{1,8}(?:-[A-Z0-9+]{1,8}){0,2})\\s*[|:]\\s*
-1	technical	core/src/main/java/tv/own/owntv/core/metadata/TitleNormalizer.kt	imax|extended|uncut|remastered|vip|
-1	technical	core/src/main/java/tv/own/owntv/core/metadata/TitleNormalizer.kt	multi[- ]?sub|multisub|dual[- ]?audio|remux|web[- ]?dl|webrip|bluray|bdrip|dvdrip|hdrip|
-1	technical	core/src/main/java/tv/own/owntv/core/metadata/TitleNormalizer.kt	vostfr|vost|vf|subbed|dubbed|dublado|legendado|castellano|truefrench|hdlight|
+1	technical	core/src/main/java/tv/own/owntv/core/metadata/TitleNormalizer.kt	MULTI-SUB|MULTI SUB|MULTISUB|DUAL-AUDIO|DUAL AUDIO|DUALAUDIO|REMUX|WEB-DL|WEB DL|WEBDL|WEBRIP|
+1	technical	core/src/main/java/tv/own/owntv/core/metadata/TitleNormalizer.kt	SEASON|SAISON|TEMPORADA|STAFFEL|S
+1	technical	core/src/main/java/tv/own/owntv/core/metadata/TitleNormalizer.kt	VOSTFR|VOST|VF|SUBBED|DUBBED|DUBLADO|LEGENDADO|CASTELLANO|TRUEFRENCH|HDLIGHT|
 1	log	core/src/main/java/tv/own/owntv/core/metadata/TmdbAppKey.kt	TmdbAppKey
 1	url	core/src/main/java/tv/own/owntv/core/metadata/TmdbAppKey.kt	https://cfg.owntv.me/tmdb/v1.json
 2	preference-key	core/src/main/java/tv/own/owntv/core/metadata/TmdbAppKey.kt	key
@@ -3548,6 +3547,32 @@
 1	protocol	core/src/main/java/tv/own/owntv/core/parser/ProgressiveVideoUrl.kt	mpg
 1	protocol	core/src/main/java/tv/own/owntv/core/parser/ProgressiveVideoUrl.kt	webm
 1	protocol	core/src/main/java/tv/own/owntv/core/parser/ProgressiveVideoUrl.kt	wmv
+2	technical	core/src/main/java/tv/own/owntv/core/parser/XmlBytes.kt	\0
+1	technical	core/src/main/java/tv/own/owntv/core/parser/XmlBytes.kt	"
+1	technical	core/src/main/java/tv/own/owntv/core/parser/XmlBytes.kt	#x
+1	technical	core/src/main/java/tv/own/owntv/core/parser/XmlBytes.kt	&
+1	technical	core/src/main/java/tv/own/owntv/core/parser/XmlBytes.kt	'
+1	technical	core/src/main/java/tv/own/owntv/core/parser/XmlBytes.kt	-->
+1	technical	core/src/main/java/tv/own/owntv/core/parser/XmlBytes.kt	<
+1	technical	core/src/main/java/tv/own/owntv/core/parser/XmlBytes.kt	<!--
+1	technical	core/src/main/java/tv/own/owntv/core/parser/XmlBytes.kt	<![CDATA[
+1	technical	core/src/main/java/tv/own/owntv/core/parser/XmlBytes.kt	>
+1	technical	core/src/main/java/tv/own/owntv/core/parser/XmlBytes.kt	?>
+1	technical	core/src/main/java/tv/own/owntv/core/parser/XmlBytes.kt	]]>
+1	technical	core/src/main/java/tv/own/owntv/core/parser/XmlBytes.kt	amp
+1	technical	core/src/main/java/tv/own/owntv/core/parser/XmlBytes.kt	apos
+1	technical	core/src/main/java/tv/own/owntv/core/parser/XmlBytes.kt	gt
+1	technical	core/src/main/java/tv/own/owntv/core/parser/XmlBytes.kt	lt
+1	technical	core/src/main/java/tv/own/owntv/core/parser/XmlBytes.kt	quot
+3	technical	core/src/main/java/tv/own/owntv/core/parser/XmltvDetailReader.kt	category
+3	technical	core/src/main/java/tv/own/owntv/core/parser/XmltvDetailReader.kt	date
+3	technical	core/src/main/java/tv/own/owntv/core/parser/XmltvDetailReader.kt	episode-num
+3	technical	core/src/main/java/tv/own/owntv/core/parser/XmltvDetailReader.kt	length
+2	technical	core/src/main/java/tv/own/owntv/core/parser/XmltvDetailReader.kt	rating
+2	technical	core/src/main/java/tv/own/owntv/core/parser/XmltvDetailReader.kt	system
+1	technical	core/src/main/java/tv/own/owntv/core/parser/XmltvDetailReader.kt	units
+2	technical	core/src/main/java/tv/own/owntv/core/parser/XmltvDetailReader.kt	value
+1	technical	core/src/main/java/tv/own/owntv/core/parser/XmltvDetailReader.kt	xmltv_ns
 1	technical	core/src/main/java/tv/own/owntv/core/parser/XmltvDetails.kt	$s $v
 1	technical	core/src/main/java/tv/own/owntv/core/parser/XmltvDetails.kt	E${episode + 1}
 1	technical	core/src/main/java/tv/own/owntv/core/parser/XmltvDetails.kt	S${season + 1}
@@ -3558,47 +3583,60 @@
 1	technical	core/src/main/java/tv/own/owntv/core/parser/XmltvDetails.kt	xmltv_ns
 1	protocol	core/src/main/java/tv/own/owntv/core/parser/XmltvParser.kt	\0
 1	regex	core/src/main/java/tv/own/owntv/core/parser/XmltvParser.kt	</tv\\s*>|<tv\\b[^>]*/>
+1	technical	core/src/main/java/tv/own/owntv/core/parser/XmltvParser.kt	Invalid stream: $e
 1	technical	core/src/main/java/tv/own/owntv/core/parser/XmltvParser.kt	Not enough memory to unpack the XZ guide
 1	protocol	core/src/main/java/tv/own/owntv/core/parser/XmltvParser.kt	Skipping malformed <channel> element
 1	protocol	core/src/main/java/tv/own/owntv/core/parser/XmltvParser.kt	Skipping malformed <programme> element
 1	protocol	core/src/main/java/tv/own/owntv/core/parser/XmltvParser.kt	XmltvParser
-1	protocol	core/src/main/java/tv/own/owntv/core/parser/XmltvParser.kt	callbackMs=${metrics.callbackMs} totalMs=${SystemClock.elapsedRealtime() - startedAt}
-1	technical	core/src/main/java/tv/own/owntv/core/parser/XmltvParser.kt	category
 3	protocol	core/src/main/java/tv/own/owntv/core/parser/XmltvParser.kt	channel
 2	protocol	core/src/main/java/tv/own/owntv/core/parser/XmltvParser.kt	channelFilterHit=${metrics.channelFilterHit} channelFilterMiss=${metrics.channelFilterMiss}
-1	technical	core/src/main/java/tv/own/owntv/core/parser/XmltvParser.kt	date
 1	protocol	core/src/main/java/tv/own/owntv/core/parser/XmltvParser.kt	deltaMs=${now - lastLogAt}
 1	protocol	core/src/main/java/tv/own/owntv/core/parser/XmltvParser.kt	desc
 1	protocol	core/src/main/java/tv/own/owntv/core/parser/XmltvParser.kt	display-name
 2	protocol	core/src/main/java/tv/own/owntv/core/parser/XmltvParser.kt	duplicateChannelsSkipped=${metrics.duplicateChannelsSkipped}
-1	technical	core/src/main/java/tv/own/owntv/core/parser/XmltvParser.kt	episode-num
 1	protocol	core/src/main/java/tv/own/owntv/core/parser/XmltvParser.kt	http://
 1	protocol	core/src/main/java/tv/own/owntv/core/parser/XmltvParser.kt	http://xmlpull.org/v1/doc/features.html#relaxed
 1	protocol	core/src/main/java/tv/own/owntv/core/parser/XmltvParser.kt	https://
 1	protocol	core/src/main/java/tv/own/owntv/core/parser/XmltvParser.kt	icon
 1	protocol	core/src/main/java/tv/own/owntv/core/parser/XmltvParser.kt	id
-1	technical	core/src/main/java/tv/own/owntv/core/parser/XmltvParser.kt	length
 1	protocol	core/src/main/java/tv/own/owntv/core/parser/XmltvParser.kt	parse end channels=$channels programmes=$programmes skipped=${metrics.skippedProgrammes}
 1	protocol	core/src/main/java/tv/own/owntv/core/parser/XmltvParser.kt	parse progress items=$items channels=$channels programmes=$programmes skipped=${metrics.skippedProgrammes}
 1	log	core/src/main/java/tv/own/owntv/core/parser/XmltvParser.kt	parse read failed channels=$channels programmes=$programmes: ${e.message}
 1	protocol	core/src/main/java/tv/own/owntv/core/parser/XmltvParser.kt	parse start channelFilterSize=${normalizedFilter?.size ?: 0}
-1	protocol	core/src/main/java/tv/own/owntv/core/parser/XmltvParser.kt	parseOrReadMs=$parseOrReadDelta callbackMs=$callbackDelta
-1	protocol	core/src/main/java/tv/own/owntv/core/parser/XmltvParser.kt	parseOrReadMs=${metrics.parseOrReadMs}
 2	protocol	core/src/main/java/tv/own/owntv/core/parser/XmltvParser.kt	programme
 2	protocol	core/src/main/java/tv/own/owntv/core/parser/XmltvParser.kt	programmeFilterHit=${metrics.programmeFilterHit} programmeFilterMiss=${metrics.programmeFilterMiss}
-2	technical	core/src/main/java/tv/own/owntv/core/parser/XmltvParser.kt	rating
+1	technical	core/src/main/java/tv/own/owntv/core/parser/XmltvParser.kt	rating
 1	protocol	core/src/main/java/tv/own/owntv/core/parser/XmltvParser.kt	src
 1	protocol	core/src/main/java/tv/own/owntv/core/parser/XmltvParser.kt	start
 1	protocol	core/src/main/java/tv/own/owntv/core/parser/XmltvParser.kt	stop
-2	technical	core/src/main/java/tv/own/owntv/core/parser/XmltvParser.kt	system
 1	protocol	core/src/main/java/tv/own/owntv/core/parser/XmltvParser.kt	title
+1	log	core/src/main/java/tv/own/owntv/core/parser/XmltvParser.kt	totalMs=${SystemClock.elapsedRealtime() - startedAt}
 1	protocol	core/src/main/java/tv/own/owntv/core/parser/XmltvParser.kt	totalMs=${now - startedAt}
-1	protocol	core/src/main/java/tv/own/owntv/core/parser/XmltvParser.kt	totalParseOrReadMs=${metrics.parseOrReadMs} totalCallbackMs=${metrics.callbackMs}
 1	protocol	core/src/main/java/tv/own/owntv/core/parser/XmltvParser.kt	tv
-1	technical	core/src/main/java/tv/own/owntv/core/parser/XmltvParser.kt	units
-1	technical	core/src/main/java/tv/own/owntv/core/parser/XmltvParser.kt	value
-1	technical	core/src/main/java/tv/own/owntv/core/parser/XmltvParser.kt	xmltv_ns
 1	protocol	core/src/main/java/tv/own/owntv/core/parser/XmltvParser.kt	—
+7	technical	core/src/main/java/tv/own/owntv/core/parser/XmltvScanner.kt	\0
+1	technical	core/src/main/java/tv/own/owntv/core/parser/XmltvScanner.kt	<!DOCTYPE
+1	regex	core/src/main/java/tv/own/owntv/core/parser/XmltvScanner.kt	<!DOCTYPE\\s+\\w+(\\s+SYSTEM\\s+"[^"]*"|\\s+PUBLIC\\s+"[^"]*"\\s+"[^"]*")?\\s*>
+1	technical	core/src/main/java/tv/own/owntv/core/parser/XmltvScanner.kt	<?xm
+1	technical	core/src/main/java/tv/own/owntv/core/parser/XmltvScanner.kt	<?xml
+1	regex	core/src/main/java/tv/own/owntv/core/parser/XmltvScanner.kt	<\\?xml\\s+version=(?:"1.0"|'1.0')(?:\\s+encoding=(?:"([\\w-]+)"|'([\\w-]+)'))?(?:\\s+standalone=(?:"(?:yes|no)"|'(?:yes|no)'))?\\s*\\?>
+1	technical	core/src/main/java/tv/own/owntv/core/parser/XmltvScanner.kt	channel
+1	technical	core/src/main/java/tv/own/owntv/core/parser/XmltvScanner.kt	desc
+1	technical	core/src/main/java/tv/own/owntv/core/parser/XmltvScanner.kt	display-name
+1	technical	core/src/main/java/tv/own/owntv/core/parser/XmltvScanner.kt	http://
+1	technical	core/src/main/java/tv/own/owntv/core/parser/XmltvScanner.kt	https://
+1	technical	core/src/main/java/tv/own/owntv/core/parser/XmltvScanner.kt	icon
+1	technical	core/src/main/java/tv/own/owntv/core/parser/XmltvScanner.kt	id
+1	technical	core/src/main/java/tv/own/owntv/core/parser/XmltvScanner.kt	programme
+2	technical	core/src/main/java/tv/own/owntv/core/parser/XmltvScanner.kt	rating
+1	technical	core/src/main/java/tv/own/owntv/core/parser/XmltvScanner.kt	src
+1	technical	core/src/main/java/tv/own/owntv/core/parser/XmltvScanner.kt	start
+1	technical	core/src/main/java/tv/own/owntv/core/parser/XmltvScanner.kt	stop
+1	technical	core/src/main/java/tv/own/owntv/core/parser/XmltvScanner.kt	title
+1	technical	core/src/main/java/tv/own/owntv/core/parser/XmltvScanner.kt	tv
+1	technical	core/src/main/java/tv/own/owntv/core/parser/XmltvScanner.kt	utf-8
+1	technical	core/src/main/java/tv/own/owntv/core/parser/XmltvScanner.kt	utf8
+1	technical	core/src/main/java/tv/own/owntv/core/parser/XmltvScanner.kt	—
 2	protocol	core/src/main/java/tv/own/owntv/core/parser/XmltvTime.kt	\0
 7	protocol	core/src/main/java/tv/own/owntv/core/parser/XtreamClient.kt	\0
 1	protocol	core/src/main/java/tv/own/owntv/core/parser/XtreamClient.kt	#EXTM3U
@@ -4152,13 +4190,12 @@
 1	log	core/src/main/java/tv/own/owntv/core/repository/EpgRepository.kt	EPG channel prune sourceId=$sourceId stale=${staleIds.size} ms=${SystemClock.elapsedRealtime() - startedAt}
 1	log	core/src/main/java/tv/own/owntv/core/repository/EpgRepository.kt	EPG channels store sourceId=$storeId rows=${channelBuffer.size} ms=$channelsMs
 1	log	core/src/main/java/tv/own/owntv/core/repository/EpgRepository.kt	EPG hash preload sourceId=$storeId ms=${SystemClock.elapsedRealtime() - preloadStartedAt}
-1	log	core/src/main/java/tv/own/owntv/core/repository/EpgRepository.kt	EPG hash tracker cap ($maxEntries) reached for sourceId=$sourceId — further channels sync write-through
 1	log	core/src/main/java/tv/own/owntv/core/repository/EpgRepository.kt	EPG incremental sync sourceId=$storeId inserted=$inserted updated=$updated skipped=$skipped removedProgrammes=$removedProgrammes removedChannels=$removedChannels
 1	log	core/src/main/java/tv/own/owntv/core/repository/EpgRepository.kt	EPG portal sync storeId=$storeId portalSourceId=$portalSourceId method=${outcome.method}
-1	log	core/src/main/java/tv/own/owntv/core/repository/EpgRepository.kt	EPG programme prune sourceId=$sourceId unlisted=$count overflowed=${tracker.overflowed} ms=${SystemClock.elapsedRealtime() - startedAt}
+1	log	core/src/main/java/tv/own/owntv/core/repository/EpgRepository.kt	EPG programme prune sourceId=$sourceId unlisted=$count ms=${SystemClock.elapsedRealtime() - startedAt}
 1	log	core/src/main/java/tv/own/owntv/core/repository/EpgRepository.kt	EPG prune sourceId=$storeId ms=${SystemClock.elapsedRealtime() - parsedAt}
 1	log	core/src/main/java/tv/own/owntv/core/repository/EpgRepository.kt	EPG sync incomplete — keeping partial (written=$writtenCount accepted=$processedCount inserted=$inserted updated=$updated skipped=$skipped)
-30	log	core/src/main/java/tv/own/owntv/core/repository/EpgRepository.kt	EpgRepository
+29	log	core/src/main/java/tv/own/owntv/core/repository/EpgRepository.kt	EpgRepository
 1	sql	core/src/main/java/tv/own/owntv/core/repository/EpgRepository.kt	FROM `epg_programmes` WHERE `$column` >= ? AND `$column` < ?
 1	protocol	core/src/main/java/tv/own/owntv/core/repository/EpgRepository.kt	Guide channels match no playlist channel
 1	protocol	core/src/main/java/tv/own/owntv/core/repository/EpgRepository.kt	Guide ended before its closing tag
@@ -4167,7 +4204,6 @@
 1	sql	core/src/main/java/tv/own/owntv/core/repository/EpgRepository.kt	INSERT OR REPLACE INTO `epg_programmes` (`id`,`sourceId`,`epgChannelId`,`startMs`,`stopMs`,`title`,`description`,
 1	protocol	core/src/main/java/tv/own/owntv/core/repository/EpgRepository.kt	Portal guide source $portalSourceId no longer exists
 1	sql	core/src/main/java/tv/own/owntv/core/repository/EpgRepository.kt	SELECT MIN(`$column`)
-1	sql	core/src/main/java/tv/own/owntv/core/repository/EpgRepository.kt	SELECT epgChannelId, startMs, id, contentHash FROM epg_programmes WHERE sourceId = ? ORDER BY epgChannelId, startMs
 2	log	core/src/main/java/tv/own/owntv/core/repository/EpgRepository.kt	Unable to analyze EPG tables
 1	log	core/src/main/java/tv/own/owntv/core/repository/EpgRepository.kt	Unable to create EPG guide index
 1	log	core/src/main/java/tv/own/owntv/core/repository/EpgRepository.kt	Unable to read EPG matches — keeping all history this run

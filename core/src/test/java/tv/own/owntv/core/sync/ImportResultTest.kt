@@ -72,7 +72,7 @@ class ImportResultTest {
 
     private fun clearCaches() = listOf(-7L, -8L).forEach { cache(it).delete() }
 
-    private fun support() = SyncSupport(db.categoryDao(), db.channelDao(), db.movieDao(), db.seriesDao(), db.sourceDao(), customize, settings)
+    private fun support() = SyncSupport(db.categoryDao(), db.channelDao(), db.movieDao(), db.seriesDao(), db.sourceDao(), customize, settings, BulkInsertHelper(db))
 
     @Test
     fun `guides are stored as before`() = runBlocking<Unit> {

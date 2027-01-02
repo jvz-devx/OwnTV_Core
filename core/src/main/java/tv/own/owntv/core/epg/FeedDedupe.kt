@@ -13,41 +13,60 @@ import tv.own.owntv.core.util.TextHash
  * Same test as [EpgDedupe]: same title and overlapping time. The first copy the feed lists wins, so
  * the kept row is the same on every sync and nothing churns.
  */
-class FeedDedupe {
+class FeedDedupe(
+    /** How many programmes a channel is likely to have, so that its list is made that long at once. */
+    private val expected: (channelKey: String) -> Int = { 0 },
+) {
     /**
-     * The accepted programmes of one channel: start, stop and the [TextHash] of the title, three numbers each.
-     * They stay until the feed ends, so no object and no title is kept for the hundreds of thousands of them.
+     * The accepted programmes of one channel, four numbers each: start, stop and the two halves of the [TextHash]
+     * of the title. They stay until the feed ends, and there can be millions.
      */
-    private class Slots {
-        var numbers = LongArray(8 * 3)
+    private class Slots(expected: Int) {
+        var numbers = IntArray(maxOf(expected, 8) * 4)
         var used = 0
-        var latestStop = Long.MIN_VALUE
+        var latestStop = Int.MIN_VALUE
     }
 
     private val byChannel = HashMap<String, Slots>()
 
-    /** True when this programme is new for [channelKey]; false for a copy of one already accepted. */
-    fun accept(channelKey: String, startMs: Long, stopMs: Long, title: String): Boolean {
-        val slots = byChannel.getOrPut(channelKey) { Slots() }
-        val hash = TextHash.of(title)
+    /** Whether one accepted earlier on the same channel starts when the one [accept] was last true for does. */
+    var sameStart = false
+        private set
+
+    /** True when this programme is new for [channelKey]; false for a copy of one already accepted. [hash] is the [TextHash] of its title. */
+    fun accept(channelKey: String, startMs: Long, stopMs: Long, hash: Long): Boolean {
+        val slots = byChannel.getOrPut(channelKey) { Slots(expected(channelKey)) }
         var numbers = slots.numbers
+        val start = second(startMs)
+        val stop = second(stopMs)
+        val high = (hash shr 32).toInt()
+        val low = hash.toInt()
+        sameStart = false
         // Feeds list a channel in order of time, so nearly always there is nothing to compare with.
-        if (startMs < slots.latestStop) {
+        if (start < slots.latestStop) {
             var i = 0
             while (i < slots.used) {
-                if (numbers[i + 2] == hash && numbers[i] < stopMs && startMs < numbers[i + 1]) return false
-                i += 3
+                if (numbers[i + 3] == low && numbers[i + 2] == high && numbers[i] < stop && start < numbers[i + 1]) return false
+                if (numbers[i] == start) sameStart = true
+                i += 4
             }
         }
         if (slots.used == numbers.size) {
-            numbers = numbers.copyOf(slots.used * 2)
+            numbers = numbers.copyOf(slots.used + maxOf(slots.used / 16, 8) * 4)
             slots.numbers = numbers
         }
-        numbers[slots.used] = startMs
-        numbers[slots.used + 1] = stopMs
-        numbers[slots.used + 2] = hash
-        slots.used += 3
-        if (stopMs > slots.latestStop) slots.latestStop = stopMs
+        numbers[slots.used] = start
+        numbers[slots.used + 1] = stop
+        numbers[slots.used + 2] = high
+        numbers[slots.used + 3] = low
+        slots.used += 4
+        if (stop > slots.latestStop) slots.latestStop = stop
         return true
     }
+
+    /**
+     * XMLTV times are whole seconds from 1970 on, which fit an Int until 2106 when counted from its lowest value. A
+     * stop further off than that is as good as the end of it, as no programme that is accepted starts there.
+     */
+    private fun second(ms: Long): Int = (minOf(ms / 1000, 0xFFFF_FFFFL) + Int.MIN_VALUE).toInt()
 }

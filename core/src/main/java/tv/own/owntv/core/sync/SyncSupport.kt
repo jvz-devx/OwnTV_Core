@@ -10,6 +10,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import tv.own.owntv.core.catalog.withProviderCatalogMetadata
 import tv.own.owntv.core.customize.CustomizationStore
 import tv.own.owntv.core.customize.CustomizeKeys
 import tv.own.owntv.core.database.BulkInsertHelper
@@ -44,6 +45,7 @@ internal class SyncSupport(
     val sourceDao: SourceDao,
     private val customize: CustomizationStore,
     private val settings: SettingsRepository,
+    bulkInsert: BulkInsertHelper,
 ) {
     val channelAdapter = ContentAdapter<ChannelEntity>(
         remoteIdOf = { it.remoteId },
@@ -67,7 +69,7 @@ internal class SyncSupport(
         sortOrderOf = { it.sortOrder },
         copyWith = { row, id, hash -> if (id != null) row.copy(id = id, contentHash = hash) else row.copy(contentHash = hash) },
         sourceIdOf = { it.sourceId },
-        updateAll = { movieDao.updateAll(it) },
+        updateAll = { movies -> bulkInsert.updateMovies(movies.map(MovieEntity::withProviderCatalogMetadata)) },
         insertAll = { movieDao.insertAll(it) },
         moveAll = { m -> movieDao.applyPositionMoves(m.map { it.id }, m.map { it.sortOrder }) },
         moveRanges = { src, r -> movieDao.applyPositionRanges(src, r.map { it.fromSortOrder }, r.map { it.toSortOrder }, r.map { it.delta }) },
