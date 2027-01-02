@@ -833,6 +833,41 @@
 1	room-schema	core/src/main/java/tv/own/owntv/core/database/Migration58To59.kt	trending_snapshots
 1	room-schema	core/src/main/java/tv/own/owntv/core/database/Migration58To59.kt	watch_history
 1	room-schema	core/src/main/java/tv/own/owntv/core/database/Migration58To59.kt	year
+1	sql	core/src/main/java/tv/own/owntv/core/database/MovieUpdateWriter.kt	((`${column.name}` IS NOT ?) << $i)
+1	sql	core/src/main/java/tv/own/owntv/core/database/MovieUpdateWriter.kt	DROP TRIGGER `$name`
+1	sql	core/src/main/java/tv/own/owntv/core/database/MovieUpdateWriter.kt	FROM `movies` WHERE `id` = ?
+1	sql	core/src/main/java/tv/own/owntv/core/database/MovieUpdateWriter.kt	SELECT
+1	sql	core/src/main/java/tv/own/owntv/core/database/MovieUpdateWriter.kt	SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND name IN ('${SEARCH_TRIGGER}_BEFORE_UPDATE', '${SEARCH_TRIGGER}_AFTER_UPDATE')
+1	sql	core/src/main/java/tv/own/owntv/core/database/MovieUpdateWriter.kt	UPDATE `movies` SET
+1	technical	core/src/main/java/tv/own/owntv/core/database/MovieUpdateWriter.kt	WHERE `id` = ?
+1	sql	core/src/main/java/tv/own/owntv/core/database/MovieUpdateWriter.kt	`${it.name}` = ?
+1	technical	core/src/main/java/tv/own/owntv/core/database/MovieUpdateWriter.kt	addedAt
+1	technical	core/src/main/java/tv/own/owntv/core/database/MovieUpdateWriter.kt	advertisedCapabilities
+1	technical	core/src/main/java/tv/own/owntv/core/database/MovieUpdateWriter.kt	backdropUrl
+1	technical	core/src/main/java/tv/own/owntv/core/database/MovieUpdateWriter.kt	canonicalTitle
+1	technical	core/src/main/java/tv/own/owntv/core/database/MovieUpdateWriter.kt	categoryId
+1	technical	core/src/main/java/tv/own/owntv/core/database/MovieUpdateWriter.kt	containerExt
+1	technical	core/src/main/java/tv/own/owntv/core/database/MovieUpdateWriter.kt	contentHash
+1	technical	core/src/main/java/tv/own/owntv/core/database/MovieUpdateWriter.kt	drmConfig
+1	technical	core/src/main/java/tv/own/owntv/core/database/MovieUpdateWriter.kt	durationSecs
+1	technical	core/src/main/java/tv/own/owntv/core/database/MovieUpdateWriter.kt	httpHeaders
+1	technical	core/src/main/java/tv/own/owntv/core/database/MovieUpdateWriter.kt	manifestType
+2	technical	core/src/main/java/tv/own/owntv/core/database/MovieUpdateWriter.kt	name
+1	technical	core/src/main/java/tv/own/owntv/core/database/MovieUpdateWriter.kt	nameKey
+1	technical	core/src/main/java/tv/own/owntv/core/database/MovieUpdateWriter.kt	parsedYear
+1	technical	core/src/main/java/tv/own/owntv/core/database/MovieUpdateWriter.kt	plot
+1	technical	core/src/main/java/tv/own/owntv/core/database/MovieUpdateWriter.kt	posterUrl
+1	technical	core/src/main/java/tv/own/owntv/core/database/MovieUpdateWriter.kt	providerLanguage
+1	technical	core/src/main/java/tv/own/owntv/core/database/MovieUpdateWriter.kt	qualityRank
+1	technical	core/src/main/java/tv/own/owntv/core/database/MovieUpdateWriter.kt	rating
+1	technical	core/src/main/java/tv/own/owntv/core/database/MovieUpdateWriter.kt	remoteId
+1	technical	core/src/main/java/tv/own/owntv/core/database/MovieUpdateWriter.kt	room_fts_content_sync_movies_fts
+1	technical	core/src/main/java/tv/own/owntv/core/database/MovieUpdateWriter.kt	sortOrder
+1	technical	core/src/main/java/tv/own/owntv/core/database/MovieUpdateWriter.kt	sourceId
+1	technical	core/src/main/java/tv/own/owntv/core/database/MovieUpdateWriter.kt	streamUrl
+1	technical	core/src/main/java/tv/own/owntv/core/database/MovieUpdateWriter.kt	titleSignature
+1	technical	core/src/main/java/tv/own/owntv/core/database/MovieUpdateWriter.kt	year
+1	technical	core/src/main/java/tv/own/owntv/core/database/MovieUpdateWriter.kt	|
 18	sql	core/src/main/java/tv/own/owntv/core/database/OwnTVDatabase.kt	)
 1	room-schema	core/src/main/java/tv/own/owntv/core/database/OwnTVDatabase.kt	,
 1	room-schema	core/src/main/java/tv/own/owntv/core/database/OwnTVDatabase.kt	?

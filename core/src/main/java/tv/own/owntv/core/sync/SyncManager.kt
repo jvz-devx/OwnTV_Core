@@ -75,7 +75,7 @@ class SyncManager(
     private val jellyfinProgress: tv.own.owntv.core.jellyfin.JellyfinProgress,
     metadataDao: tv.own.owntv.core.database.dao.MetadataDao,
 ) {
-    private val support = SyncSupport(categoryDao, channelDao, movieDao, seriesDao, sourceDao, customize, settings)
+    private val support = SyncSupport(categoryDao, channelDao, movieDao, seriesDao, sourceDao, customize, settings, bulkInsertHelper)
     private val xtreamSyncer = XtreamSyncer(xtream, bulkInsertHelper, support, ImportBudget.of(context))
     private val m3uSyncer = M3uSyncer(context, sourceDao, categoryDao, channelDao, movieDao, seriesDao, m3u, http, bulkInsertHelper, support)
     private val stalkerSyncer = StalkerSyncer(stalkerClient, stalkerAuth, bulkInsertHelper, support, sourceDao, catalogBackfillDao, catalogPriority, PortalCeilingStore(context))
