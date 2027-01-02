@@ -266,13 +266,16 @@ class EpgSyncStoredGuideTest {
         ids.chunked(500).forEach { some -> db.channelDao().insertAll(some.map { channel(it, catchup = false) }) }
         val format = SimpleDateFormat("yyyyMMddHHmmss", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
         val times = (0..100).map { format.format(Date(now + it * 600_000L)) }
-        fun guide(last: String) = buildString(42_000_000) {
-            append("<tv>")
-            for (id in ids) for (i in 0 until 100) {
-                append("<programme start=\"").append(times[i]).append("\" stop=\"").append(times[i + 1]).append("\" channel=\"").append(id).append("\"><title>")
-                append(if (i == 99 && id == ids.last()) last else "t").append("</title></programme>")
+        // Zipped as it is made: 42 MB of text is a lot for a test.
+        fun guide(last: String) = ByteArrayOutputStream().also { zipped ->
+            GZIPOutputStream(zipped).bufferedWriter().use { out ->
+                out.append("<tv>")
+                for (id in ids) for (i in 0 until 100) {
+                    out.append("<programme start=\"").append(times[i]).append("\" stop=\"").append(times[i + 1]).append("\" channel=\"").append(id).append("\"><title>")
+                    out.append(if (i == 99 && id == ids.last()) last else "t").append("</title></programme>")
+                }
+                out.append("</tv>")
             }
-            append("</tv>")
         }.toByteArray()
         suspend fun rowIds() = db.useReaderConnection { c ->
             c.usePrepared("SELECT count(*), sum(id) FROM epg_programmes WHERE epgChannelId LIKE 'big%'") { it.step(); it.getLong(0) to it.getLong(1) }
