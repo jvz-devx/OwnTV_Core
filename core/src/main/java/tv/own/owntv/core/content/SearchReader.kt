@@ -7,6 +7,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.last
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import tv.own.owntv.core.customize.CustomizationStore
 import tv.own.owntv.core.customize.CustomizeKeys
 import tv.own.owntv.core.customize.SectionCustomizations
@@ -105,6 +107,11 @@ class SearchReader(
     private val epgDao: EpgDao,
     private val settings: SettingsRepository,
 ) {
+    // The database finishes the statement it is at, also for a search that was left. So the next search waits for its turn
+    // here: however fast someone types, at most one search reads the catalogue and one the guide, and the rest of the
+    // app keeps the other connections. Apart from each other, because a statement in the guide can take long.
+    private val catalogueTurn = Mutex()
+    private val guideTurn = Mutex()
 
     /**
      * Results for a typed query, already filtered and renamed for [profileId].
@@ -135,23 +142,28 @@ class SearchReader(
             return@flow
         }
         val fts = ftsQuery(query)
-        val custLive = customize.observeVisible(profileId, MediaType.LIVE).first()
-        val custMovie = customize.observeVisible(profileId, MediaType.MOVIE).first()
-        val custSeries = customize.observeVisible(profileId, MediaType.SERIES).first()
-        val isKids = profileDao.getById(profileId)?.isKids == true
         val liveSourceIds = sources.liveSourceIds
-        val hiddenLiveCats = hiddenCategoryIds(liveSourceIds, MediaType.LIVE, custLive, isKids)
-        val catalogue = SearchResults(
-            channels = channels(query, fts, liveSourceIds, custLive, hiddenLiveCats, limit),
-            movies = movies(query, fts, sources.movieSourceIds, custMovie, isKids, limit),
-            series = series(query, fts, sources.seriesSourceIds, custSeries, isKids, limit),
-        )
+        val custLive: SectionCustomizations
+        val hiddenLiveCats: Set<Long>
+        val catalogue: SearchResults
+        catalogueTurn.withLock {
+            custLive = customize.observeVisible(profileId, MediaType.LIVE).first()
+            val custMovie = customize.observeVisible(profileId, MediaType.MOVIE).first()
+            val custSeries = customize.observeVisible(profileId, MediaType.SERIES).first()
+            val isKids = profileDao.getById(profileId)?.isKids == true
+            hiddenLiveCats = hiddenCategoryIds(liveSourceIds, MediaType.LIVE, custLive, isKids)
+            catalogue = SearchResults(
+                channels = channels(query, fts, liveSourceIds, custLive, hiddenLiveCats, limit),
+                movies = movies(query, fts, sources.movieSourceIds, custMovie, isKids, limit),
+                series = series(query, fts, sources.seriesSourceIds, custSeries, isKids, limit),
+            )
+        }
         if (liveSourceIds.isEmpty()) {
             emit(SearchStep(query, catalogue, programmesPending = false))
             return@flow
         }
         emit(SearchStep(query, catalogue, programmesPending = true))
-        val programmes = programmes(query.trim(), liveSourceIds, custLive, hiddenLiveCats)
+        val programmes = guideTurn.withLock { programmes(query.trim(), liveSourceIds, custLive, hiddenLiveCats) }
         emit(SearchStep(query, catalogue.copy(programmes = programmes), programmesPending = false))
     }.flowOn(Dispatchers.Default)
 
