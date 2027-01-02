@@ -126,6 +126,17 @@ class MovieUpdateWriterTest {
     }
 
     @Test
+    fun `of two with one id the last counts`() = runBlocking<Unit> {
+        val film = movie(1)
+        val sent = listOf(film.copy(name = "Renamed", rating = 1.0), film.copy(rating = 9.0), movie(2).copy(year = 1999), movie(2))
+        for (db in listOf(byColumn, byRow)) db.movieDao().insertAllNormalized(listOf(film, movie(2)))
+        byColumn.bulkUpdate(sent)
+        byRow.movieDao().updateAllNormalized(sent)
+        assertEquals(byRow.read(everything), byColumn.read(everything))
+        assertEquals(emptyList<String>(), byColumn.search("renamed"))
+    }
+
+    @Test
     fun `a write that fails leaves the films, the search and its triggers alone`() = runBlocking<Unit> {
         val films = (1L..500L).map(::movie)
         byColumn.movieDao().insertAllNormalized(films)

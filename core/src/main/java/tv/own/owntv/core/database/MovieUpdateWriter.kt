@@ -17,12 +17,12 @@ import tv.own.owntv.core.database.entity.MovieEntity
  */
 internal class MovieUpdateWriter(private val db: OwnTVDatabase) {
 
-    /** [movies] carry the id of the stored film each one replaces. One transaction. */
+    /** [movies] carry the id of the stored film each one replaces; of two with one id the last counts. One transaction. */
     suspend fun update(movies: List<MovieEntity>) {
         if (movies.isEmpty()) return
         db.useWriterConnection { connection ->
             connection.immediateTransaction {
-                val byChange = changedColumns(movies)
+                val byChange = changedColumns(movies.associateBy { it.id }.values)
                 // The search table follows a film's name through Room's triggers. They run on any update of a
                 // film, so the films that keep their name are written while the two triggers are away.
                 val (renamed, sameName) = byChange.entries.partition { it.key and NAME_BIT != 0L }
@@ -37,7 +37,7 @@ internal class MovieUpdateWriter(private val db: OwnTVDatabase) {
     }
 
     /** The films by which columns differ from the stored ones, one bit for each of [COLUMNS]. */
-    private suspend fun TransactionScope<*>.changedColumns(movies: List<MovieEntity>): Map<Long, List<MovieEntity>> {
+    private suspend fun TransactionScope<*>.changedColumns(movies: Collection<MovieEntity>): Map<Long, List<MovieEntity>> {
         val byChange = LinkedHashMap<Long, MutableList<MovieEntity>>()
         usePrepared(COMPARE) { statement ->
             for (movie in movies) {
