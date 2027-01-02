@@ -20,7 +20,7 @@ class TitleParsersTest {
             "Movie The Name été Pokémon ポケモン سونیای سرخ Красная ٢٠ 20٢١ 19٩٩ S٣ 𝟏𝟗 𝟒K 🇫🇷 🇬 🎬 ſD 4\u212A \u212AO e\u0301 ᴴᴰ _ __ . .. ' & ! ,"
         ).split(' ') +
         // The JVM and ICU do not agree about an accent without a letter; the code follows ICU, as on a device.
-        if (RegexTitles.onDevice) listOf("\u0301", "\u200F") else emptyList()
+        if (RegexTitles.onDevice) listOf("\u0301", "\u200F", "\u09BE", "\u0BBE", "\uFF9E") else emptyList()
     private val joints = listOf(" ", " ", " ", " ", " ", "", "  ", " - ", " – ", "—", " — ", "-", ": ", ":", "| ", "|", " | ", "_", ".", "\u00A0", "\u202F-\u202F", "\u3000", "\t", "\n", " [", "] ", " (", ") ")
 
     private fun compare(title: String) {
@@ -46,6 +46,18 @@ class TitleParsersTest {
     @Test
     fun `every piece reads the same next to every other`() {
         for (a in pieces) for (b in pieces) { compare("$a $b"); compare("Film $a$b") }
+    }
+
+    @Test
+    fun `a vowel mark without its letter belongs to the character before it`() {
+        // Bengali and Tamil halves of a vowel, a halfwidth kana mark: to ICU there is no word boundary in front of them or behind.
+        for (mark in listOf("\u09BE", "\u0BBE", "\uFF9E", "\uD834\uDD65")) {
+            assertEquals(false, TitleScan.isBoundary("a$mark", 1))
+            assertEquals(true, TitleScan.isBoundary(" ${mark}HD", 1 + mark.length))
+            assertEquals(true, TitleScan.isBoundary("a$mark HD", 1 + mark.length))
+        }
+        // One that stands by itself, as an ordinary letter.
+        assertEquals(false, TitleScan.isBoundary(" \u093EHD", 2))
     }
 
     /** OWNTV_TITLE_LIST=<file with one title on each line> compares a real catalogue. */

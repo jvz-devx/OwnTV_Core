@@ -71,6 +71,7 @@ internal object TitleScan {
         if (cp < 0x80) return false
         return when (Character.getType(cp).toByte()) {
             Character.NON_SPACING_MARK, Character.ENCLOSING_MARK, Character.FORMAT -> true
+            Character.COMBINING_SPACING_MARK, Character.MODIFIER_LETTER -> ATTACHED.binarySearch(cp) >= 0
             else -> false
         }
     }
@@ -105,6 +106,17 @@ internal object TitleScan {
         }
         return out?.append(s, copied, s.length)?.toString() ?: s
     }
+
+    /**
+     * The other characters Unicode counts as part of the one before (Grapheme_Extend), such as the second half of a
+     * Bengali or Tamil vowel. As of Unicode 17; before 16 about half of them were not.
+     */
+    private val ATTACHED = intArrayOf(
+        0x9BE, 0x9D7, 0xB3E, 0xB57, 0xBBE, 0xBD7, 0xCC0, 0xCC2, 0xCC7, 0xCC8, 0xCCA, 0xCCB, 0xCD5, 0xCD6, 0xD3E, 0xD57, 0xDCF, 0xDDF,
+        0x1715, 0x1734, 0x1B35, 0x1B3B, 0x1B3D, 0x1B43, 0x1B44, 0x1BAA, 0x1BF2, 0x1BF3, 0x302E, 0x302F, 0xA953, 0xA9C0, 0xFF9E, 0xFF9F,
+        0x111C0, 0x11235, 0x1133E, 0x1134D, 0x11357, 0x113B8, 0x113C2, 0x113C5, 0x113C7, 0x113C8, 0x113C9, 0x113CF, 0x114B0, 0x114BD, 0x115AF,
+        0x116B6, 0x11930, 0x1193D, 0x11F41, 0x16FF0, 0x16FF1, 0x1D165, 0x1D166, 0x1D16D, 0x1D16E, 0x1D16F, 0x1D170, 0x1D171, 0x1D172,
+    )
 
     private val ASCII_WORD = BooleanArray(0x80) { it.toChar().let { c -> c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9' || c == '_' } }
 }
