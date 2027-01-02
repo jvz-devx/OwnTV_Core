@@ -259,6 +259,34 @@ class EpgSyncStoredGuideTest {
         assertEquals(listOf("a while ago", "on now", "next"), titles("plain"))
     }
 
+    /** A guide of this size used to be compared only in part, and the rest was written again with every sync. */
+    @Test
+    fun `a large guide that did not change writes nothing, and one change in it writes one programme`() = runBlocking {
+        val ids = (0 until 4_200).map { "big$it" }
+        ids.chunked(500).forEach { some -> db.channelDao().insertAll(some.map { channel(it, catchup = false) }) }
+        val format = SimpleDateFormat("yyyyMMddHHmmss", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
+        val times = (0..100).map { format.format(Date(now + it * 600_000L)) }
+        fun guide(last: String) = buildString(42_000_000) {
+            append("<tv>")
+            for (id in ids) for (i in 0 until 100) {
+                append("<programme start=\"").append(times[i]).append("\" stop=\"").append(times[i + 1]).append("\" channel=\"").append(id).append("\"><title>")
+                append(if (i == 99 && id == ids.last()) last else "t").append("</title></programme>")
+            }
+            append("</tv>")
+        }.toByteArray()
+        suspend fun rowIds() = db.useReaderConnection { c ->
+            c.usePrepared("SELECT count(*), sum(id) FROM epg_programmes WHERE epgChannelId LIKE 'big%'") { it.step(); it.getLong(0) to it.getLong(1) }
+        }
+        body = guide("as it was")
+        assertEquals(420_000, refresh())
+        val before = rowIds()
+        assertEquals(0, refresh())
+        body = guide("moved")
+        assertEquals(1, refresh())
+        assertEquals(listOf("moved"), titles(ids.last()).takeLast(1))
+        assertEquals(before, rowIds())
+    }
+
     @Test
     fun `a count on screen follows what is removed`() = runBlocking {
         val counts = MutableStateFlow(0)

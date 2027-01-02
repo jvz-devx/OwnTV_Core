@@ -131,13 +131,6 @@ data class EpgProgrammeText(val id: Long, val description: String?)
 /** One programme's title, for the guide title search's case-folded pass — see [tv.own.owntv.core.database.dao.EpgDao.searchTitles]. */
 data class EpgProgrammeTitle(val id: Long, val title: String)
 
-data class EpgHashProjection(
-    val id: Long,
-    val epgChannelId: String,
-    val startMs: Long,
-    val contentHash: Int,
-)
-
 // The details are part of the hash, so a feed that starts sending them (or the first sync after v47)
 // rewrites the rows instead of skipping them as unchanged.
 fun EpgProgrammeEntity.computeContentHash(): Int = programmeContentHash(title, description, stopMs, details)
